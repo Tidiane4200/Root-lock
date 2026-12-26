@@ -23,15 +23,23 @@ Une seule application, un seul module LSPosed à activer, **aucune permission r�
 
 ---
 
-## Modules inclus
+## Modules inclus (Suite v3.0 — 13 modules + Presets Globaux)
+
+Une **barre de 6 Presets Globaux** en haut du Hub (*iOS 26 Glass, HyperOS Pro, Pixel Expressive, ColorOS / Oxygen, Cyber 3D, Ultra Minimal*) permet d'harmoniser les 11 modules animés en un seul clic.
 
 | Module | Catégorie | Description | Cible |
 | :--- | :--- | :--- | :--- |
 | **Fluid Motion 2.1** | Make Up | **18 presets d'animations** (iOS, Pixel, HyperOS, ColorOS, One UI + 13 styles originaux & spectaculaires) pour le déverrouillage, le retour vers appli et le volet rapide, avec réglages fins en direct. | `One UI Home` + `SystemUI` |
 | **PageFlow 1.1** | Make Up | **10 animations 3D et fluides** au changement de page sur l'écran d'accueil et le tiroir d'applications (Cube 3D, Depth Stack, Roue, Accordéon, Flip 3D, Zoom, Moulinet, Tablette, Vague). | `One UI Home` |
 | **VerticalStack 1.3** | Make Up | Transforme les piles de widgets Samsung en **piles verticales façon iOS Smart Stack** avec **8 styles d'animation**, boucle infinie corrigée, indicateur vertical sur le bord droit et swipe horizontal libre pour changer de page. | `One UI Home` |
-| **TaskFlow 1.0** | Make Up | **10 animations 3D pour le Task Changer** (Applis récentes) : CoverFlow 3D, Roue, Cascade Profonde, Cube 3D, Arche, Perspective Tilt, Zoom Focus, Vague, Flip 3D, Accordéon + taille et opacité des cartes voisines. | `One UI Home` |
-| **ChargeFlow 1.0** | Make Up | **10 paires d'animations de charge 120 Hz** distinctes en **Filaire (USB-C)** et en **Sans fil (bobine centrale)** — *MagSafe, HyperOS, ColorOS Liquide, Neon Cyber, Aurora, Plasma, Pixel, Liquid Glass, Warp, Sonar* + mode mix & match et aperçu plein écran en 1 clic. | `SystemUI` |
+| **TaskFlow 1.1** | Make Up | **10 animations 3D anti-glitch pour le Task Changer** (Applis récentes) : CoverFlow 3D, Roue, Cascade Profonde, Cube 3D, Arche, Perspective Tilt, Zoom Focus, Vague, Flip 3D, Accordéon. | `One UI Home` |
+| **FolderFlow 1.0** | Make Up | **6 animations d'ouverture de dossiers** One UI Home (iOS Pop Élastique, Vague & Blur, Flip 3D, Cascade Zoom, Élévation Fluide, Stealth Snap) avec aperçu interactif. | `One UI Home` |
+| **ChargeFlow 2.0** | System FX | **10 paires d'animations de charge cinématiques 120 Hz** (bloom radial GPU, éclair vectoriel, particules fluides) distinctes en **Filaire USB-C** et **Sans fil** + aperçu plein écran en 1 clic. | `SystemUI` |
+| **VolumeFlow 1.0** | System FX | **Panneau de volume 120 Hz personnalisé** (6 styles : *iOS 26 Liquid Glass, HyperOS Pilule Élastique, Barre Haute Minimal, Nothing Matrix, Neon Cyber Glow, Samsung Glass+*) avec glissement tactile en direct. | `SystemUI` |
+| **ScreenFX 1.0** | System FX | **6 effets d'allumage / extinction d'écran** (*Onde Bouton Power Pixel, Vieille TV CRT, Rideau Cinéma, Iris Circulaire, Aurore Flash, Halo Radial*). | `SystemUI` |
+| **BackFlow 1.0** | System FX | **Flèche de geste Retour personnalisée** (6 styles : *Liquid Glass, Pixel Expressive, iOS Chevron, Neon Glow, Point Minimal, Arc Aurore*), 6 couleurs, taille et vibration au déclenchement. | `SystemUI` |
+| **SnapFlow 1.0** | System FX | **5 animations de capture d'écran** (*Apple Intelligence Glow arc-en-ciel, Obturateur Cinéma, Flash Polaroid, Bordure Néon Pulse, Onde Liquide*). | `SystemUI` |
+| **HapticFlow 1.0** | System FX | **Micro-vibrations Taptic** (Léger / Moyen / Sec) déclenchées au changement de page, tiroir d'applis, ouverture de dossier, palier de volume, déverrouillage et branchement chargeur. | `One UI Home` + `SystemUI` |
 | **Font Studio** | Life Up | **Changement de police système en 1 clic** (sans créer ni flasher de ZIP par police) avec aperçu interactif, 6 polices intégrées (*Plus Jakarta Sans, Inter, Manrope, Outfit, Sora, Space Grotesk*), import `.ttf/.otf` et restauration Samsung d'origine. | Root (`su` / KernelSU Next) |
 | **Power Menu** | Life Up | Ajoute un **bouton Soft Reboot natif** (et un bouton optionnel *One UI Home*) directement dans le menu Éteindre / Redémarrer de Samsung, avec confirmation en 2 clics — idéal pour ne jamais perdre son temp-root. | `SystemUI` + Root (`su`) |
 

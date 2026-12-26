@@ -6,7 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-final class Presets {
+public final class Presets {
     static final int CAT_OS = 0;
     static final int CAT_ORIGINAL = 1;
     static final int CAT_SPECTACULAR = 2;
@@ -288,6 +288,19 @@ final class Presets {
     };
 
     private Presets() {
+    }
+
+    public static boolean applyPresetById(android.content.Context ctx, String id) {
+        if (ctx == null || id == null) return false;
+        Preset p = findById(id);
+        if (p == null) return false;
+        SharedPreferences prefs = ctx.getSharedPreferences(Settings.FILE, android.content.Context.MODE_PRIVATE);
+        apply(prefs, p);
+        try {
+            ctx.getContentResolver().notifyChange(Settings.URI, null);
+        } catch (Throwable ignored) {
+        }
+        return true;
     }
 
     static Preset findById(String id) {

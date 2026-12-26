@@ -51,6 +51,36 @@
             android:authorities="dev.flexy.fluidlock.chargeflow.settings"
             android:exported="true" />
 
+        <provider
+            android:name="dev.flexy.volumeflow.SettingsProvider"
+            android:authorities="dev.flexy.fluidlock.volumeflow.settings"
+            android:exported="true" />
+
+        <provider
+            android:name="dev.flexy.screenfx.SettingsProvider"
+            android:authorities="dev.flexy.fluidlock.screenfx.settings"
+            android:exported="true" />
+
+        <provider
+            android:name="dev.flexy.snapflow.SettingsProvider"
+            android:authorities="dev.flexy.fluidlock.snapflow.settings"
+            android:exported="true" />
+
+        <provider
+            android:name="dev.flexy.backflow.SettingsProvider"
+            android:authorities="dev.flexy.fluidlock.backflow.settings"
+            android:exported="true" />
+
+        <provider
+            android:name="dev.flexy.folderflow.SettingsProvider"
+            android:authorities="dev.flexy.fluidlock.folderflow.settings"
+            android:exported="true" />
+
+        <provider
+            android:name="dev.flexy.hapticflow.SettingsProvider"
+            android:authorities="dev.flexy.fluidlock.hapticflow.settings"
+            android:exported="true" />
+
         <receiver
             android:name="dev.flexy.powermenu.SoftRebootReceiver"
             android:exported="true">
@@ -102,6 +132,36 @@
             android:name="dev.flexy.chargeflow.SettingsActivity"
             android:exported="false"
             android:label="ChargeFlow" />
+
+        <activity
+            android:name="dev.flexy.volumeflow.SettingsActivity"
+            android:exported="false"
+            android:label="VolumeFlow" />
+
+        <activity
+            android:name="dev.flexy.screenfx.SettingsActivity"
+            android:exported="false"
+            android:label="ScreenFX" />
+
+        <activity
+            android:name="dev.flexy.snapflow.SettingsActivity"
+            android:exported="false"
+            android:label="SnapFlow" />
+
+        <activity
+            android:name="dev.flexy.backflow.SettingsActivity"
+            android:exported="false"
+            android:label="BackFlow" />
+
+        <activity
+            android:name="dev.flexy.folderflow.SettingsActivity"
+            android:exported="false"
+            android:label="FolderFlow" />
+
+        <activity
+            android:name="dev.flexy.hapticflow.SettingsActivity"
+            android:exported="false"
+            android:label="HapticFlow" />
 
         <activity
             android:name="dev.flexy.fontstudio.MainActivity"
