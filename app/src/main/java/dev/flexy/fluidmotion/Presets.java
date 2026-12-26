@@ -290,6 +290,21 @@ public final class Presets {
     private Presets() {
     }
 
+    public static void disableAll(android.content.Context ctx) {
+        if (ctx == null) return;
+        SharedPreferences prefs = ctx.getSharedPreferences(Settings.FILE, android.content.Context.MODE_PRIVATE);
+        prefs.edit()
+                .putBoolean(Settings.UNLOCK_ENABLED, false)
+                .putBoolean(Settings.APP_ENABLED, false)
+                .putBoolean(Settings.SHADE_QS, false)
+                .putBoolean(Settings.SHADE_NOTIF, false)
+                .apply();
+        try {
+            ctx.getContentResolver().notifyChange(Settings.URI, null);
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static boolean applyPresetById(android.content.Context ctx, String id) {
         if (ctx == null || id == null) return false;
         Preset p = findById(id);
