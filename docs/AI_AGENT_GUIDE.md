@@ -1,84 +1,85 @@
-# Guide d'installation assistée par IA (via ADB)
+# Guide d'installation assistée par IA (minimum d'actions humaines)
 
-Ce guide explique comment un assistant IA (Claude, Gemini, Antigravity, Codex, etc.) peut **compiler, installer, configurer et vérifier Fluid Lock via ADB** sur un smartphone Samsung Galaxy compatible, de manière sûre et reproductible.
+Ce guide est pensé pour qu'un assistant IA (Gemini, Claude, Codex, Antigravity, Cursor…) **automatise tout ce qui est possible via ADB** tout en guidant l'utilisateur en 1 phrase à chaque clic manuel indispensable.
 
-> **Règle de sécurité importante** : l'IA ne doit **jamais** demander le code PIN / mot de passe de l'utilisateur, ni désactiver le verrouillage de l'écran, ni automatiser d'exploit système. Toutes les actions sensibles (déverrouillage de l'écran, activation du root, autorisation dans Vector / KernelSU Next) doivent être effectuées **directement par l'utilisateur** sur l'appareil.
-
----
-
-## 1. Prérequis officiels (où les trouver)
-
-Avant que l'IA n'installe **Fluid Lock**, l'utilisateur doit disposer d'un environnement root + LSPosed fonctionnel sur son Samsung Galaxy :
-
-- **Gestionnaire Root** : [KernelSU Next](https://github.com/KernelSU-Next/KernelSU-Next) (ou Magisk / KernelSU).
-- **Framework Xposed (Zygisk)** : **LSPosed** / **Vector** (module Zygisk installé dans le gestionnaire root).
-- **Débogage USB ou Débogage sans fil** activé dans *Paramètres → Options de développement*.
+> **Règles de sécurité** : l'IA ne demande jamais le code PIN/mot de passe de l'utilisateur et ne contourne aucun verrouillage. L'humain déverrouille son écran et valide lui-même les autorisations système/root ; l'IA gère tout le reste (téléchargements, compilation, installations ADB, ouverture des applis au bon écran, redémarrage du launcher et vérification des logs).
 
 ---
 
-## 2. Procédure étape par étape pour l'IA
+## Résumé : qui fait quoi ?
 
-### Étape 1 — Vérifier la connexion ADB
-Demander à l'utilisateur de brancher le téléphone en USB (ou d'activer le débogage sans fil) et de déverrouiller son écran lui-même.
+| Étape | Fait par l'IA (automatique via ADB) | Fait par l'humain (1 clic) |
+| :--- | :--- | :--- |
+| 1. Connexion | Vérifie `adb devices`, le modèle et la version One UI | Déverrouille l'écran et accepte la popup USB/Wi-Fi |
+| 2. Root & LSPosed | Vérifie si `su` et Vector/LSPosed sont actifs ; ouvre l'appli gestionnaire si besoin | Active son environnement root (**KernelSU Next**) et installe **Vector / LSPosed** |
+| 3. Fluid Lock | Compile (ou récupère l'APK) et lance `adb install -r` | Aucune action |
+| 4. Modules bonus | Télécharge les releases GitHub officielles voulues et les installe via `adb install -r` | Choisit quels modules il veut (optionnel) |
+| 5. Activation Vector | Ouvre l'appli Vector / LSPosed sur le téléphone | Coche **Fluid Lock** (+ scope `One UI Home` & `Interface système`) et dit « c'est bon » |
+| 6. Finalisation | Redémarre `One UI Home`, ouvre **Fluid Lock**, vérifie `adb logcat` | Profite des animations (ou fait un Soft Reboot pour `SystemUI`) |
 
+---
+
+## Procédure pas à pas pour l'IA
+
+### Étape 1 — Connexion & diagnostic
+Demande simplement à l'utilisateur de brancher son Samsung (ou d'activer le débogage sans fil) et de garder l'écran déverrouillé, puis lance :
 ```bash
 adb devices
-```
-L'appareil doit apparaître à l'état `device`.
-
-### Étape 2 — Vérifier l'environnement (One UI & Root)
-```bash
-# Modèle et version Android
 adb shell getprop ro.product.model
 adb shell getprop ro.build.version.release
-
-# Vérifier que One UI Home est bien présent
 adb shell pm path com.sec.android.app.launcher
 ```
 
-### Étape 3 — Compiler Fluid Lock
+### Étape 2 — Vérifier le root et LSPosed / Vector
+Teste si le root est déjà actif sur l'appareil :
 ```bash
+adb shell "su -c id" 2>&1
+```
+- **Si `uid=0(root)` apparaît** : passe directement à l'étape 3.
+- **Sinon** : guide l'utilisateur en quelques lignes claires pour préparer son environnement root (**[KernelSU Next](https://github.com/KernelSU-Next/KernelSU-Next)**) et le module Zygisk **Vector / LSPosed**, puis attends qu'il te confirme que le root est actif. *(S'il possède déjà les APK nécessaires en local dans son dossier Téléchargements, l'IA peut les installer par `adb install -r`, ouvrir l'application avec `adb shell monkey -p <package> 1`, et lui indiquer exactement sur quels boutons appuyer.)*
+
+### Étape 3 — Compiler et installer Fluid Lock
+```bash
+# Compiler (ou utiliser un APK déjà compilé)
 gradle assembleRelease
-# ou en Debug si aucun keystore .jks n'est configuré :
-gradle assembleDebug
-```
-*(Voir [BUILD.md](BUILD.md) pour la configuration de `local.properties` et du keystore.)*
+# (fallback sans keystore : gradle assembleDebug)
 
-### Étape 4 — Installer l'APK et ouvrir le Hub
-```bash
+# Installer sur le téléphone
 adb install -r app/build/outputs/apk/release/app-release.apk
-adb shell am start -n dev.flexy.fluidlock/.HubActivity
 ```
 
-### Étape 5 — Activation du module dans Vector / LSPosed (action utilisateur)
-Demander à l'utilisateur de faire les 3 gestes suivants sur son téléphone :
-1. Ouvrir **Vector / LSPosed** → onglet **Modules**.
-2. Activer **Fluid Lock**.
-3. Vérifier que le **scope** contient :
-   - `One UI Home` (`com.sec.android.app.launcher`)
-   - `Interface système` (`com.android.systemui`)
+### Étape 4 — Installer les modules complémentaires (optionnel)
+Propose à l'utilisateur s'il souhaite aussi installer les modules listés dans **[RECOMMENDED_MODULES.md](RECOMMENDED_MODULES.md)** :
+- **Dynamic Island** : `https://github.com/sampple-korea/dynamicisland`
+- **One UI X** : `https://github.com/SoClear/OneUIX`
+- **MyColourfulGesture** : `https://github.com/cq61tech/MyColourfulGesture`
+- **PrismLock** : `https://github.com/AurelioMo/prismlock`
+- **OneFluid** *(horloge animée Fluid Clock)* : `https://t.me/claixsmodule`
 
-### Étape 6 — Recharger One UI Home et vérifier les logs
-Une fois que l'utilisateur confirme que le module est activé dans Vector :
-
+Pour chaque module choisi par l'utilisateur, télécharge le dernier APK officiel (GitHub Releases) ou installe l'APK fourni par l'utilisateur :
 ```bash
-# Redémarrer uniquement One UI Home (sans redémarrer le téléphone)
+adb install -r <module.apk>
+```
+
+### Étape 5 — Activation guidée dans Vector / LSPosed
+Si le gestionnaire LSPosed/Vector est installé en appli, ouvre-le ou demande à l'utilisateur de l'ouvrir, puis donne-lui exactement cette consigne courte :
+> 1. Va dans l'onglet **Modules** → ouvre **Fluid Lock**.
+> 2. Active l'interrupteur et vérifie que **One UI Home** (`com.sec.android.app.launcher`) et **Interface système** (`com.android.systemui`) sont cochés.
+> 3. Active les éventuels modules complémentaires installés, puis dis-moi **« c'est bon »**.
+
+### Étape 6 — Rechargement, ouverture du Hub & vérification
+Dès que l'utilisateur confirme :
+```bash
+# Redémarrer One UI Home pour activer Fluid Motion, PageFlow, VerticalStack et TaskFlow
 adb shell am force-stop com.sec.android.app.launcher
-```
-*(Pour les effets du volet rapide dans `SystemUI`, demander à l'utilisateur de faire un Soft Reboot s'il le souhaite.)*
 
-Vérifier ensuite que tous les hooks se sont bien chargés sans erreur :
-```bash
+# Ouvrir le Hub Fluid Lock directement à l'écran
+adb shell am start -n dev.flexy.fluidlock/.HubActivity
+
+# Vérifier les logs (aucun crash)
 adb logcat -d | grep -iE "FluidLock|FluidMotion|PageFlow|VerticalStack|TaskFlow" | tail -n 40
 ```
-
----
-
-## 3. Dépannage rapide
-
-| Symptôme | Solution |
-| :--- | :--- |
-| `adb devices` affiche `unauthorized` | Demander à l'utilisateur d'accepter la popup d'empreinte RSA sur l'écran du téléphone. |
-| Les animations ne se déclenchent pas | Vérifier dans Vector que **Fluid Lock** est coché avec le scope `One UI Home` (+ `SystemUI`), puis relancer `adb shell am force-stop com.sec.android.app.launcher`. |
-| Doublon d'animations | Désactiver ou désinstaller les anciens modules individuels (`FluidMotion`, `PageFlow`, `VerticalStack`) si installés séparément. |
-| **Font Studio** indique *Root requis* | Demander à l'utilisateur d'accorder l'accès super-utilisateur à **Fluid Lock** dans KernelSU Next. |
+Indique enfin à l'utilisateur :
+- Que **PageFlow**, **VerticalStack**, **TaskFlow** et le **déverrouillage Fluid Motion** fonctionnent déjà en direct.
+- Qu'un **Soft Reboot** (une seule fois) est nécessaire uniquement pour activer le volet rapide (`SystemUI`) de Fluid Motion et les modules `SystemUI` complémentaires.
+- Que pour **Font Studio**, il suffit d'accorder l'accès root à **Fluid Lock** dans **KernelSU Next** lors de la première application de police.
