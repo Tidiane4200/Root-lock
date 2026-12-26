@@ -79,14 +79,46 @@ public final class PowerMenuHook {
                     if ("restart".equals(name)) {
                         restartIcon = (Integer) XposedHelpers.callMethod(info, "getIcon");
                         restartViewType = XposedHelpers.callMethod(info, "getViewType");
-                    } else if (ACTION_SOFT_REBOOT.equals(name)) {
+                    } else if (ACTION_SOFT_REBOOT.equals(name)
+                            || (name != null && name.toLowerCase().contains("soft"))) {
                         alreadyHasSoftReboot = true;
                     } else if (ACTION_RESTART_LAUNCHER.equals(name)) {
                         alreadyHasLauncher = true;
                     }
+                    String lbl = null;
+                    try {
+                        lbl = (String) XposedHelpers.callMethod(info, "getLabel");
+                    } catch (Throwable ignored2) {
+                    }
+                    if (lbl != null) {
+                        String low = lbl.toLowerCase();
+                        if (low.contains("soft reboot") || low.contains("redémarrage logiciel")) {
+                            alreadyHasSoftReboot = true;
+                        }
+                    }
                 }
             }
         } catch (Throwable ignored) {
+        }
+
+        // Remove overlapping "force_restart_message" text when adding extra grid buttons
+        if ((cfg.showSoftReboot && !alreadyHasSoftReboot) || (cfg.showRestartLauncher && !alreadyHasLauncher)) {
+            try {
+                List<Object> actions = (List<Object>) XposedHelpers.getObjectField(presenter, "mActions");
+                if (actions != null) {
+                    for (int i = actions.size() - 1; i >= 0; i--) {
+                        Object a = actions.get(i);
+                        if (a == null) continue;
+                        Object info = XposedHelpers.callMethod(a, "getActionInfo");
+                        if (info == null) continue;
+                        String n = (String) XposedHelpers.callMethod(info, "getName");
+                        if ("force_restart_message".equals(n)) {
+                            actions.remove(i);
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
         }
 
         if (restartViewType == null) {

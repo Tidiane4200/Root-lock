@@ -26,7 +26,6 @@ public final class RemoteSettings {
         if (observerRegistered) return;
         synchronized (RemoteSettings.class) {
             if (observerRegistered) return;
-            observerRegistered = true;
             try {
                 final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
                 app.getContentResolver().registerContentObserver(
@@ -39,6 +38,7 @@ public final class RemoteSettings {
                                 refresh(app);
                             }
                         });
+                observerRegistered = true;
             } catch (Throwable ignored) {
             }
         }
