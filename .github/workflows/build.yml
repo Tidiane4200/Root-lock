@@ -1,0 +1,64 @@
+name: Build Fluid Lock APK
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Compile FluidLock APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Rename APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/FluidLock-latest.apk
+          ls -lh dist/FluidLock-latest.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FluidLock-APK
+          path: dist/FluidLock-latest.apk
+          retention-days: 30
+
+      - name: Publish rolling Release (main branch)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Fluid Lock — Dernier build auto
+          body: |
+            Build automatique généré par GitHub Actions depuis le commit `${{ github.sha }}`.
+
+            **Installation directe sur téléphone :**
+            1. Télécharge **`FluidLock-latest.apk`** ci-dessous.
+            2. Installe-le, active **Fluid Lock** dans **Vector / LSPosed** (scope : `One UI Home` + `Interface système`).
+            3. Fais un **Soft Reboot**.
+          files: dist/FluidLock-latest.apk
+          prerelease: true
+          make_latest: true
