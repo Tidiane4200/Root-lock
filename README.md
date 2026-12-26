@@ -23,12 +23,14 @@ Une seule application, un seul module LSPosed à activer, **aucune permission r�
 
 ---
 
-## Modules inclus (Suite v3.1 — 14 modules + Presets Globaux)
+## Modules inclus (Suite v3.2 — 16 modules + Presets Globaux)
 
-Une **barre de 6 Presets Globaux** en haut du Hub (*iOS 26 Glass, HyperOS Pro, Pixel Expressive, ColorOS / Oxygen, Cyber 3D, Ultra Minimal*) permet d'harmoniser les 11 modules animés en un seul clic.
+Une **barre de 6 Presets Globaux** en haut du Hub (*iOS 26 Glass, HyperOS Pro, Pixel Expressive, ColorOS / Oxygen, Cyber 3D, Ultra Minimal*) permet d'harmoniser les modules animés en un seul clic.
 
 | Module | Catégorie | Description | Cible |
 | :--- | :--- | :--- | :--- |
+| **AppLaunchFX 1.0** | Make Up | **6 styles & vitesses d'ouverture d'applis** (*HyperOS Ressort, iOS Fluide, Ultra Snappy, Cinéma Fondu, Élastique Pop, Glissement Zoom*) + retour ressort sur les icônes et aperçu interactif. | `One UI Home` |
+| **SoundFX 1.0** | System FX | **5 packs de sons système synthétisés 44,1 kHz** (*Apple iOS, Nothing OS, Google Pixel, Cyber Sci-Fi, Zen Bois & Verre*) au verrouillage, déverrouillage, charge et capture d'écran + écoute en direct. | `SystemUI` |
 | **TodayFlow 1.0** | Make Up | Remplace Google Discover (page `-1`, swipe droite depuis la page 0) par une **Vue Aujourd'hui façon iPhone** : fond flouté/verre dépoli + liste verticale défilable de **vrais widgets Android** redimensionnables et réorganisables. | `One UI Home` |
 | **Fluid Motion 2.1** | Make Up | **18 presets d'animations** (iOS, Pixel, HyperOS, ColorOS, One UI + 13 styles originaux & spectaculaires) pour le déverrouillage, le retour vers appli et le volet rapide, avec réglages fins en direct. | `One UI Home` + `SystemUI` |
 | **PageFlow 1.1** | Make Up | **10 animations 3D et fluides** au changement de page sur l'écran d'accueil et le tiroir d'applications (Cube 3D, Depth Stack, Roue, Accordéon, Flip 3D, Zoom, Moulinet, Tablette, Vague). | `One UI Home` |

@@ -73,5 +73,15 @@ public final class UnifiedEntry implements IXposedHookLoadPackage {
         } catch (Throwable t) {
             XposedBridge.log("FluidLock[TodayFlow]: " + t);
         }
+        try {
+            new dev.flexy.soundfx.Entry().handleLoadPackage(lpparam);
+        } catch (Throwable t) {
+            XposedBridge.log("FluidLock[SoundFX]: " + t);
+        }
+        try {
+            new dev.flexy.applaunchfx.Entry().handleLoadPackage(lpparam);
+        } catch (Throwable t) {
+            XposedBridge.log("FluidLock[AppLaunchFX]: " + t);
+        }
     }
 }

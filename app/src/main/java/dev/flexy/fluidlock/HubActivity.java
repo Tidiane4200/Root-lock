@@ -34,12 +34,14 @@ public final class HubActivity extends Activity {
     private Switch swTaskFlow;
     private Switch swFolderFlow;
     private Switch swTodayFlow;
+    private Switch swAppLaunchFx;
     private Switch swChargeFlow;
     private Switch swVolumeFlow;
     private Switch swScreenFx;
     private Switch swBackFlow;
     private Switch swSnapFlow;
     private Switch swHapticFlow;
+    private Switch swSoundFx;
     private Switch swPowerMenu;
 
     private TextView subPageFlow;
@@ -47,12 +49,14 @@ public final class HubActivity extends Activity {
     private TextView subTaskFlow;
     private TextView subFolderFlow;
     private TextView subTodayFlow;
+    private TextView subAppLaunchFx;
     private TextView subChargeFlow;
     private TextView subVolumeFlow;
     private TextView subScreenFx;
     private TextView subBackFlow;
     private TextView subSnapFlow;
     private TextView subHapticFlow;
+    private TextView subSoundFx;
     private TextView subPowerMenu;
 
     private TextView[] presetChips;
@@ -239,14 +243,14 @@ public final class HubActivity extends Activity {
         titleCol.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("14 modules One UI • Presets globaux en 1 clic");
+        subtitle.setText("16 modules One UI • Presets globaux en 1 clic");
         subtitle.setTextSize(13);
         subtitle.setTextColor(colorSub);
         subtitle.setPadding(0, dp(3), 0, 0);
         titleCol.addView(subtitle);
 
         TextView pill = new TextView(this);
-        pill.setText("Suite v3.1");
+        pill.setText("Suite v3.2");
         pill.setTextSize(11);
         pill.setTypeface(Typeface.DEFAULT_BOLD);
         pill.setTextColor(Color.parseColor("#4DA3FF"));
@@ -423,6 +427,25 @@ public final class HubActivity extends Activity {
         subTodayFlow = (TextView) todayFlowCard.getTag();
         root.addView(todayFlowCard);
 
+        // 5c. AppLaunchFX (Ouverture & fermeture d'applis)
+        swAppLaunchFx = new Switch(this);
+        swAppLaunchFx.setOnCheckedChangeListener((b, checked) -> {
+            if (bindingSwitches) return;
+            dev.flexy.applaunchfx.Settings s = dev.flexy.applaunchfx.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.applaunchfx.Settings.FILE, MODE_PRIVATE));
+            s.enabled = checked;
+            s.save(this);
+            refreshLiveStatuses();
+        });
+        View appLaunchCard = makeModuleCard(
+                "🚀", "#7C3AED", "AppLaunchFX",
+                "6 courbes & vitesses d'ouverture d'applis (HyperOS, iOS, Snappy)",
+                swAppLaunchFx,
+                v -> startActivity(new Intent(this, dev.flexy.applaunchfx.SettingsActivity.class))
+        );
+        subAppLaunchFx = (TextView) appLaunchCard.getTag();
+        root.addView(appLaunchCard);
+
         // ==================== SECTION 2: SYSTEM FX (VISUEL & GESTES) ====================
         root.addView(makeSectionHeader("System FX  •  Effets & Gestes 120 Hz"));
 
@@ -539,6 +562,25 @@ public final class HubActivity extends Activity {
         );
         subHapticFlow = (TextView) hapticFlowCard.getTag();
         root.addView(hapticFlowCard);
+
+        // 11b. SoundFX (Sons système synthétisés)
+        swSoundFx = new Switch(this);
+        swSoundFx.setOnCheckedChangeListener((b, checked) -> {
+            if (bindingSwitches) return;
+            dev.flexy.soundfx.Settings s = dev.flexy.soundfx.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.soundfx.Settings.FILE, MODE_PRIVATE));
+            s.enabled = checked;
+            s.save(this);
+            refreshLiveStatuses();
+        });
+        View soundFxCard = makeModuleCard(
+                "🎵", "#F43F5E", "SoundFX",
+                "5 packs de sons système 44,1 kHz (iOS, Nothing, Pixel, Sci-Fi, Zen)",
+                swSoundFx,
+                v -> startActivity(new Intent(this, dev.flexy.soundfx.SettingsActivity.class))
+        );
+        subSoundFx = (TextView) soundFxCard.getTag();
+        root.addView(soundFxCard);
 
         // ==================== SECTION 3: LIFE UP (SYSTÈME & TYPOGRAPHIE) ====================
         root.addView(makeSectionHeader("Life Up  •  Système & Typographie"));
@@ -769,6 +811,15 @@ public final class HubActivity extends Activity {
                         : "Désactivé • Touche pour configurer");
             }
 
+            dev.flexy.applaunchfx.Settings al = dev.flexy.applaunchfx.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.applaunchfx.Settings.FILE, MODE_PRIVATE));
+            if (swAppLaunchFx != null) swAppLaunchFx.setChecked(al.enabled);
+            if (subAppLaunchFx != null) {
+                subAppLaunchFx.setText(al.enabled
+                        ? "Actif • " + dev.flexy.applaunchfx.Settings.STYLE_NAMES[al.style] + " (" + al.speedPercent + "%)"
+                        : "Désactivé • Touche pour configurer");
+            }
+
             dev.flexy.chargeflow.Settings cf = dev.flexy.chargeflow.Settings.fromPrefs(
                     getSharedPreferences(dev.flexy.chargeflow.Settings.FILE, MODE_PRIVATE));
             if (swChargeFlow != null) swChargeFlow.setChecked(cf.enabled);
@@ -820,6 +871,15 @@ public final class HubActivity extends Activity {
             if (subHapticFlow != null) {
                 subHapticFlow.setText(hf.enabled
                         ? "Actif • " + dev.flexy.hapticflow.Settings.STRENGTH_NAMES[hf.strength]
+                        : "Désactivé • Touche pour configurer");
+            }
+
+            dev.flexy.soundfx.Settings sf = dev.flexy.soundfx.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.soundfx.Settings.FILE, MODE_PRIVATE));
+            if (swSoundFx != null) swSoundFx.setChecked(sf.enabled);
+            if (subSoundFx != null) {
+                subSoundFx.setText(sf.enabled
+                        ? "Actif • " + dev.flexy.soundfx.Settings.PACK_NAMES[sf.pack]
                         : "Désactivé • Touche pour configurer");
             }
 
