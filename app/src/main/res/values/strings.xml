@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Fluid Lock</string>
+    <string name="xposed_description">Suite tout-en-un façon Good Lock : Fluid Motion, PageFlow, VerticalStack et Font Studio pour One UI</string>
+</resources>

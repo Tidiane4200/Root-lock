@@ -1,0 +1,32 @@
+package dev.flexy.fluidlock;
+
+import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.callbacks.XC_LoadPackage;
+
+public final class UnifiedEntry implements IXposedHookLoadPackage {
+    @Override
+    public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
+        if (lpparam == null) return;
+        try {
+            new dev.flexy.fluidmotion.Entry().handleLoadPackage(lpparam);
+        } catch (Throwable t) {
+            XposedBridge.log("FluidLock[FluidMotion]: " + t);
+        }
+        try {
+            new dev.flexy.pageflow.Entry().handleLoadPackage(lpparam);
+        } catch (Throwable t) {
+            XposedBridge.log("FluidLock[PageFlow]: " + t);
+        }
+        try {
+            new dev.flexy.verticalstack.Entry().handleLoadPackage(lpparam);
+        } catch (Throwable t) {
+            XposedBridge.log("FluidLock[VerticalStack]: " + t);
+        }
+        try {
+            new dev.flexy.taskflow.Entry().handleLoadPackage(lpparam);
+        } catch (Throwable t) {
+            XposedBridge.log("FluidLock[TaskFlow]: " + t);
+        }
+    }
+}
