@@ -46,6 +46,11 @@
             android:authorities="dev.flexy.fluidlock.powermenu.settings"
             android:exported="true" />
 
+        <provider
+            android:name="dev.flexy.chargeflow.SettingsProvider"
+            android:authorities="dev.flexy.fluidlock.chargeflow.settings"
+            android:exported="true" />
+
         <receiver
             android:name="dev.flexy.powermenu.SoftRebootReceiver"
             android:exported="true">
@@ -92,6 +97,11 @@
             android:name="dev.flexy.powermenu.SettingsActivity"
             android:exported="false"
             android:label="Power Menu" />
+
+        <activity
+            android:name="dev.flexy.chargeflow.SettingsActivity"
+            android:exported="false"
+            android:label="ChargeFlow" />
 
         <activity
             android:name="dev.flexy.fontstudio.MainActivity"

@@ -27,10 +27,12 @@ public final class HubActivity extends Activity {
     private Switch swVerticalStack;
     private Switch swTaskFlow;
     private Switch swPowerMenu;
+    private Switch swChargeFlow;
     private TextView subPageFlow;
     private TextView subVerticalStack;
     private TextView subTaskFlow;
     private TextView subPowerMenu;
+    private TextView subChargeFlow;
     private boolean bindingSwitches = false;
 
     @Override
@@ -78,7 +80,7 @@ public final class HubActivity extends Activity {
         titleCol.addView(subtitle);
 
         TextView pill = new TextView(this);
-        pill.setText("Suite v2.1");
+        pill.setText("Suite v2.2");
         pill.setTextSize(11);
         pill.setTypeface(Typeface.DEFAULT_BOLD);
         pill.setTextColor(Color.parseColor("#4DA3FF"));
@@ -171,6 +173,27 @@ public final class HubActivity extends Activity {
         );
         subTaskFlow = (TextView) taskFlowCard.getTag();
         root.addView(taskFlowCard);
+
+        // Card 5: ChargeFlow (Animations de charge Filaire / Sans fil)
+        swChargeFlow = new Switch(this);
+        swChargeFlow.setOnCheckedChangeListener((b, checked) -> {
+            if (bindingSwitches) return;
+            dev.flexy.chargeflow.Settings s = dev.flexy.chargeflow.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.chargeflow.Settings.FILE, MODE_PRIVATE));
+            s.enabled = checked;
+            s.save(this);
+            refreshLiveStatuses();
+        });
+        View chargeFlowCard = makeModuleCard(
+                "🔋",
+                "#F59E0B",
+                "ChargeFlow",
+                "10 paires d'animations 120 Hz (Filaire USB-C & Sans fil)",
+                swChargeFlow,
+                v -> startActivity(new Intent(this, dev.flexy.chargeflow.SettingsActivity.class))
+        );
+        subChargeFlow = (TextView) chargeFlowCard.getTag();
+        root.addView(chargeFlowCard);
 
         // Section 2: Life Up (Système & Style)
         root.addView(makeSectionHeader("Life Up  •  Système & Typographie"));
@@ -286,6 +309,15 @@ public final class HubActivity extends Activity {
             if (subPowerMenu != null) {
                 subPowerMenu.setText(pm.enabled
                         ? "Actif • Soft Reboot dans le menu Alimentation"
+                        : "Désactivé • Touche pour configurer");
+            }
+
+            dev.flexy.chargeflow.Settings cf = dev.flexy.chargeflow.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.chargeflow.Settings.FILE, MODE_PRIVATE));
+            if (swChargeFlow != null) swChargeFlow.setChecked(cf.enabled);
+            if (subChargeFlow != null) {
+                subChargeFlow.setText(cf.enabled
+                        ? "Actif • ⚡ " + dev.flexy.chargeflow.Settings.PAIR_NAMES[cf.wiredStyle]
                         : "Désactivé • Touche pour configurer");
             }
         } finally {

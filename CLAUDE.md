@@ -22,6 +22,7 @@ Suis la procédure complète de **[docs/AI_AGENT_GUIDE.md](docs/AI_AGENT_GUIDE.m
 - `dev.flexy.pageflow` : 10 transitions 3D au changement de page (Accueil + Tiroir).
 - `dev.flexy.verticalstack` : piles de widgets verticales façon iOS Smart Stack (8 styles).
 - `dev.flexy.taskflow` : 10 animations 3D pour le Task Changer (Applis récentes).
+- `dev.flexy.chargeflow` : 10 paires d'animations de charge 120 Hz (Filaire USB-C & Sans fil) avec aperçu live et overlay `SystemUI`.
 - `dev.flexy.fontstudio` : changement de police système en 1 clic via `su` (6 polices intégrées + import `.ttf/.otf`).
 - `dev.flexy.powermenu` : ajoute un bouton **Soft Reboot** natif (et optionnellement *One UI Home*) dans le menu Alimentation Samsung (`SamsungGlobalActionsPresenter`).
 
