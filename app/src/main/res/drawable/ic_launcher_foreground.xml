@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle drop shadows for depth over background -->
+    <path
+        android:fillColor="#2E000000"
+        android:pathData="M34,28.5h10a7,7 0 0,1 7,7v10a7,7 0 0,1 -7,7h-10a7,7 0 0,1 -7,-7v-10a7,7 0 0,1 7,-7z" />
+    <path
+        android:fillColor="#2E000000"
+        android:pathData="M64,28.5h10a7,7 0 0,1 7,7v10a7,7 0 0,1 -7,7h-10a7,7 0 0,1 -7,-7v-10a7,7 0 0,1 7,-7z" />
+    <path
+        android:fillColor="#2E000000"
+        android:pathData="M34,58.5h10a7,7 0 0,1 7,7v10a7,7 0 0,1 -7,7h-10a7,7 0 0,1 -7,-7v-10a7,7 0 0,1 7,-7z" />
+    <path
+        android:fillColor="#2E000000"
+        android:pathData="M64,58.5h10a7,7 0 0,1 7,7v10a7,7 0 0,1 -7,7h-10a7,7 0 0,1 -7,-7v-10a7,7 0 0,1 7,-7z" />
+
+    <!-- Top-Left Tile: Blue (#3B82F6) -->
+    <path android:pathData="M34,27h10a7,7 0 0,1 7,7v10a7,7 0 0,1 -7,7h-10a7,7 0 0,1 -7,-7v-10a7,7 0 0,1 7,-7z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="51"
+                android:endY="51"
+                android:startX="27"
+                android:startY="27"
+                android:type="linear">
+                <item
+                    android:color="#5393F8"
+                    android:offset="0.0" />
+                <item
+                    android:color="#3B82F6"
+                    android:offset="0.5" />
+                <item
+                    android:color="#2563EB"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34,27.75h10a6.25,6.25 0 0,1 6.25,6.25v10a6.25,6.25 0 0,1 -6.25,6.25h-10a6.25,6.25 0 0,1 -6.25,-6.25v-10a6.25,6.25 0 0,1 6.25,-6.25z"
+        android:strokeWidth="0.8">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="39"
+                android:endY="50.25"
+                android:startX="39"
+                android:startY="27.75"
+                android:type="linear">
+                <item
+                    android:color="#59FFFFFF"
+                    android:offset="0.0" />
+                <item
+                    android:color="#0DFFFFFF"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Top-Right Tile: Purple (#8B5CF6) -->
+    <path android:pathData="M64,27h10a7,7 0 0,1 7,7v10a7,7 0 0,1 -7,7h-10a7,7 0 0,1 -7,-7v-10a7,7 0 0,1 7,-7z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="81"
+                android:endY="51"
+                android:startX="57"
+                android:startY="27"
+                android:type="linear">
+                <item
+                    android:color="#A17AF8"
+                    android:offset="0.0" />
+                <item
+                    android:color="#8B5CF6"
+                    android:offset="0.5" />
+                <item
+                    android:color="#7C3AED"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M64,27.75h10a6.25,6.25 0 0,1 6.25,6.25v10a6.25,6.25 0 0,1 -6.25,6.25h-10a6.25,6.25 0 0,1 -6.25,-6.25v-10a6.25,6.25 0 0,1 6.25,-6.25z"
+        android:strokeWidth="0.8">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="69"
+                android:endY="50.25"
+                android:startX="69"
+                android:startY="27.75"
+                android:type="linear">
+                <item
+                    android:color="#59FFFFFF"
+                    android:offset="0.0" />
+                <item
+                    android:color="#0DFFFFFF"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Bottom-Left Tile: Cyan (#06B6D4) -->
+    <path android:pathData="M34,57h10a7,7 0 0,1 7,7v10a7,7 0 0,1 -7,7h-10a7,7 0 0,1 -7,-7v-10a7,7 0 0,1 7,-7z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="51"
+                android:endY="81"
+                android:startX="27"
+                android:startY="57"
+                android:type="linear">
+                <item
+                    android:color="#22D3EE"
+                    android:offset="0.0" />
+                <item
+                    android:color="#06B6D4"
+                    android:offset="0.5" />
+                <item
+                    android:color="#0891B2"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34,57.75h10a6.25,6.25 0 0,1 6.25,6.25v10a6.25,6.25 0 0,1 -6.25,6.25h-10a6.25,6.25 0 0,1 -6.25,-6.25v-10a6.25,6.25 0 0,1 6.25,-6.25z"
+        android:strokeWidth="0.8">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="39"
+                android:endY="80.25"
+                android:startX="39"
+                android:startY="57.75"
+                android:type="linear">
+                <item
+                    android:color="#59FFFFFF"
+                    android:offset="0.0" />
+                <item
+                    android:color="#0DFFFFFF"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Bottom-Right Tile: Orange (#F97316) -->
+    <path android:pathData="M64,57h10a7,7 0 0,1 7,7v10a7,7 0 0,1 -7,7h-10a7,7 0 0,1 -7,-7v-10a7,7 0 0,1 7,-7z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="81"
+                android:endY="81"
+                android:startX="57"
+                android:startY="57"
+                android:type="linear">
+                <item
+                    android:color="#FB923C"
+                    android:offset="0.0" />
+                <item
+                    android:color="#F97316"
+                    android:offset="0.5" />
+                <item
+                    android:color="#EA580C"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M64,57.75h10a6.25,6.25 0 0,1 6.25,6.25v10a6.25,6.25 0 0,1 -6.25,6.25h-10a6.25,6.25 0 0,1 -6.25,-6.25v-10a6.25,6.25 0 0,1 6.25,-6.25z"
+        android:strokeWidth="0.8">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="69"
+                android:endY="80.25"
+                android:startX="69"
+                android:startY="57.75"
+                android:type="linear">
+                <item
+                    android:color="#59FFFFFF"
+                    android:offset="0.0" />
+                <item
+                    android:color="#0DFFFFFF"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

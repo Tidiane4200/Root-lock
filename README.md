@@ -106,6 +106,7 @@ Pour générer une version **Release signée**, suis le guide complet dans **[do
 ## Documentation détaillée
 
 - **[docs/MODULES.md](docs/MODULES.md)** — Liste complète des presets, animations et mécanismes techniques (hooks sécurisés `try/catch`, synchronisation temps réel).
+- **[docs/RECOMMENDED_MODULES.md](docs/RECOMMENDED_MODULES.md)** — Modules LSPosed complémentaires recommandés pour One UI (OneFluid, Dynamic Island, One UI X, MyColourfulGesture, PrismLock) avec leurs liens officiels.
 - **[docs/BUILD.md](docs/BUILD.md)** — Prérequis JDK/SDK, génération de keystore `.jks` et installation ADB.
 - **[docs/AI_AGENT_GUIDE.md](docs/AI_AGENT_GUIDE.md)** — Guide étape par étape pour qu'une IA compile, installe et vérifie Fluid Lock via ADB de manière sûre.
 
