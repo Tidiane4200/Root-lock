@@ -68,5 +68,10 @@ public final class UnifiedEntry implements IXposedHookLoadPackage {
         } catch (Throwable t) {
             XposedBridge.log("FluidLock[HapticFlow]: " + t);
         }
+        try {
+            new dev.flexy.todayflow.Entry().handleLoadPackage(lpparam);
+        } catch (Throwable t) {
+            XposedBridge.log("FluidLock[TodayFlow]: " + t);
+        }
     }
 }

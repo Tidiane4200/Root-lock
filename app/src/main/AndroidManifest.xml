@@ -81,6 +81,11 @@
             android:authorities="dev.flexy.fluidlock.hapticflow.settings"
             android:exported="true" />
 
+        <provider
+            android:name="dev.flexy.todayflow.SettingsProvider"
+            android:authorities="dev.flexy.fluidlock.todayflow.settings"
+            android:exported="true" />
+
         <receiver
             android:name="dev.flexy.powermenu.SoftRebootReceiver"
             android:exported="true">
@@ -162,6 +167,19 @@
             android:name="dev.flexy.hapticflow.SettingsActivity"
             android:exported="false"
             android:label="HapticFlow" />
+
+        <activity
+            android:name="dev.flexy.todayflow.SettingsActivity"
+            android:exported="false"
+            android:label="TodayFlow" />
+
+        <activity
+            android:name="dev.flexy.todayflow.TodayActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@style/TodayTranslucentTheme"
+            android:label="Aujourd'hui" />
 
         <activity
             android:name="dev.flexy.fontstudio.MainActivity"

@@ -23,12 +23,13 @@ Une seule application, un seul module LSPosed à activer, **aucune permission r�
 
 ---
 
-## Modules inclus (Suite v3.0 — 13 modules + Presets Globaux)
+## Modules inclus (Suite v3.1 — 14 modules + Presets Globaux)
 
 Une **barre de 6 Presets Globaux** en haut du Hub (*iOS 26 Glass, HyperOS Pro, Pixel Expressive, ColorOS / Oxygen, Cyber 3D, Ultra Minimal*) permet d'harmoniser les 11 modules animés en un seul clic.
 
 | Module | Catégorie | Description | Cible |
 | :--- | :--- | :--- | :--- |
+| **TodayFlow 1.0** | Make Up | Remplace Google Discover (page `-1`, swipe droite depuis la page 0) par une **Vue Aujourd'hui façon iPhone** : fond flouté/verre dépoli + liste verticale défilable de **vrais widgets Android** redimensionnables et réorganisables. | `One UI Home` |
 | **Fluid Motion 2.1** | Make Up | **18 presets d'animations** (iOS, Pixel, HyperOS, ColorOS, One UI + 13 styles originaux & spectaculaires) pour le déverrouillage, le retour vers appli et le volet rapide, avec réglages fins en direct. | `One UI Home` + `SystemUI` |
 | **PageFlow 1.1** | Make Up | **10 animations 3D et fluides** au changement de page sur l'écran d'accueil et le tiroir d'applications (Cube 3D, Depth Stack, Roue, Accordéon, Flip 3D, Zoom, Moulinet, Tablette, Vague). | `One UI Home` |
 | **VerticalStack 1.3** | Make Up | Transforme les piles de widgets Samsung en **piles verticales façon iOS Smart Stack** avec **8 styles d'animation**, boucle infinie corrigée, indicateur vertical sur le bord droit et swipe horizontal libre pour changer de page. | `One UI Home` |

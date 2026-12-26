@@ -33,6 +33,7 @@ public final class HubActivity extends Activity {
     private Switch swVerticalStack;
     private Switch swTaskFlow;
     private Switch swFolderFlow;
+    private Switch swTodayFlow;
     private Switch swChargeFlow;
     private Switch swVolumeFlow;
     private Switch swScreenFx;
@@ -45,6 +46,7 @@ public final class HubActivity extends Activity {
     private TextView subVerticalStack;
     private TextView subTaskFlow;
     private TextView subFolderFlow;
+    private TextView subTodayFlow;
     private TextView subChargeFlow;
     private TextView subVolumeFlow;
     private TextView subScreenFx;
@@ -237,14 +239,14 @@ public final class HubActivity extends Activity {
         titleCol.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("13 modules One UI • Presets globaux en 1 clic");
+        subtitle.setText("14 modules One UI • Presets globaux en 1 clic");
         subtitle.setTextSize(13);
         subtitle.setTextColor(colorSub);
         subtitle.setPadding(0, dp(3), 0, 0);
         titleCol.addView(subtitle);
 
         TextView pill = new TextView(this);
-        pill.setText("Suite v3.0");
+        pill.setText("Suite v3.1");
         pill.setTextSize(11);
         pill.setTypeface(Typeface.DEFAULT_BOLD);
         pill.setTextColor(Color.parseColor("#4DA3FF"));
@@ -401,6 +403,25 @@ public final class HubActivity extends Activity {
         );
         subFolderFlow = (TextView) folderFlowCard.getTag();
         root.addView(folderFlowCard);
+
+        // 5b. TodayFlow (Vue Aujourd'hui iOS)
+        swTodayFlow = new Switch(this);
+        swTodayFlow.setOnCheckedChangeListener((b, checked) -> {
+            if (bindingSwitches) return;
+            dev.flexy.todayflow.Settings s = dev.flexy.todayflow.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.todayflow.Settings.FILE, MODE_PRIVATE));
+            s.enabled = checked;
+            s.save(this);
+            refreshLiveStatuses();
+        });
+        View todayFlowCard = makeModuleCard(
+                "🧩", "#2563EB", "TodayFlow",
+                "Vue Aujourd'hui défilable (widgets iOS) à la place de Discover",
+                swTodayFlow,
+                v -> startActivity(new Intent(this, dev.flexy.todayflow.SettingsActivity.class))
+        );
+        subTodayFlow = (TextView) todayFlowCard.getTag();
+        root.addView(todayFlowCard);
 
         // ==================== SECTION 2: SYSTEM FX (VISUEL & GESTES) ====================
         root.addView(makeSectionHeader("System FX  •  Effets & Gestes 120 Hz"));
@@ -736,6 +757,15 @@ public final class HubActivity extends Activity {
             if (subFolderFlow != null) {
                 subFolderFlow.setText(ff.enabled
                         ? "Actif • " + dev.flexy.folderflow.Settings.STYLE_NAMES[ff.style]
+                        : "Désactivé • Touche pour configurer");
+            }
+
+            dev.flexy.todayflow.Settings td = dev.flexy.todayflow.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.todayflow.Settings.FILE, MODE_PRIVATE));
+            if (swTodayFlow != null) swTodayFlow.setChecked(td.enabled);
+            if (subTodayFlow != null) {
+                subTodayFlow.setText(td.enabled
+                        ? "Actif • Swipe droite page 0 (Vue Aujourd'hui)"
                         : "Désactivé • Touche pour configurer");
             }
 
