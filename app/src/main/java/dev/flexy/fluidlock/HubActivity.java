@@ -26,9 +26,11 @@ public final class HubActivity extends Activity {
     private Switch swPageFlow;
     private Switch swVerticalStack;
     private Switch swTaskFlow;
+    private Switch swPowerMenu;
     private TextView subPageFlow;
     private TextView subVerticalStack;
     private TextView subTaskFlow;
+    private TextView subPowerMenu;
     private boolean bindingSwitches = false;
 
     @Override
@@ -76,7 +78,7 @@ public final class HubActivity extends Activity {
         titleCol.addView(subtitle);
 
         TextView pill = new TextView(this);
-        pill.setText("Suite v2.0");
+        pill.setText("Suite v2.1");
         pill.setTextSize(11);
         pill.setTypeface(Typeface.DEFAULT_BOLD);
         pill.setTextColor(Color.parseColor("#4DA3FF"));
@@ -183,6 +185,27 @@ public final class HubActivity extends Activity {
                 v -> startActivity(new Intent(this, dev.flexy.fontstudio.MainActivity.class))
         ));
 
+        // Card 6: Power Menu (Soft Reboot natif)
+        swPowerMenu = new Switch(this);
+        swPowerMenu.setOnCheckedChangeListener((b, checked) -> {
+            if (bindingSwitches) return;
+            dev.flexy.powermenu.Settings s = dev.flexy.powermenu.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.powermenu.Settings.FILE, MODE_PRIVATE));
+            s.enabled = checked;
+            s.save(this);
+            refreshLiveStatuses();
+        });
+        View powerMenuCard = makeModuleCard(
+                "⏻",
+                "#EF4444",
+                "Power Menu",
+                "Bouton Soft Reboot natif dans le menu Éteindre / Redémarrer",
+                swPowerMenu,
+                v -> startActivity(new Intent(this, dev.flexy.powermenu.SettingsActivity.class))
+        );
+        subPowerMenu = (TextView) powerMenuCard.getTag();
+        root.addView(powerMenuCard);
+
         // Quick Actions Card
         root.addView(makeSectionHeader("Actions rapides"));
         LinearLayout actionsCard = new LinearLayout(this);
@@ -254,6 +277,15 @@ public final class HubActivity extends Activity {
             if (subTaskFlow != null) {
                 subTaskFlow.setText(tf.enabled
                         ? "Actif • " + dev.flexy.taskflow.Settings.STYLE_NAMES[tf.style]
+                        : "Désactivé • Touche pour configurer");
+            }
+
+            dev.flexy.powermenu.Settings pm = dev.flexy.powermenu.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.powermenu.Settings.FILE, MODE_PRIVATE));
+            if (swPowerMenu != null) swPowerMenu.setChecked(pm.enabled);
+            if (subPowerMenu != null) {
+                subPowerMenu.setText(pm.enabled
+                        ? "Actif • Soft Reboot dans le menu Alimentation"
                         : "Désactivé • Touche pour configurer");
             }
         } finally {

@@ -41,6 +41,19 @@
             android:authorities="dev.flexy.fluidlock.taskflow.settings"
             android:exported="true" />
 
+        <provider
+            android:name="dev.flexy.powermenu.SettingsProvider"
+            android:authorities="dev.flexy.fluidlock.powermenu.settings"
+            android:exported="true" />
+
+        <receiver
+            android:name="dev.flexy.powermenu.SoftRebootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="dev.flexy.fluidlock.ACTION_POWER_CMD" />
+            </intent-filter>
+        </receiver>
+
         <activity
             android:name=".HubActivity"
             android:exported="true"
@@ -74,6 +87,11 @@
             android:name="dev.flexy.taskflow.SettingsActivity"
             android:exported="false"
             android:label="TaskFlow" />
+
+        <activity
+            android:name="dev.flexy.powermenu.SettingsActivity"
+            android:exported="false"
+            android:label="Power Menu" />
 
         <activity
             android:name="dev.flexy.fontstudio.MainActivity"

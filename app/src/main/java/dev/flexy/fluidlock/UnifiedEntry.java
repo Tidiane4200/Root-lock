@@ -28,5 +28,10 @@ public final class UnifiedEntry implements IXposedHookLoadPackage {
         } catch (Throwable t) {
             XposedBridge.log("FluidLock[TaskFlow]: " + t);
         }
+        try {
+            new dev.flexy.powermenu.Entry().handleLoadPackage(lpparam);
+        } catch (Throwable t) {
+            XposedBridge.log("FluidLock[PowerMenu]: " + t);
+        }
     }
 }

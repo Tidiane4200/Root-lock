@@ -23,6 +23,7 @@ Suis la procédure complète de **[docs/AI_AGENT_GUIDE.md](docs/AI_AGENT_GUIDE.m
 - `dev.flexy.verticalstack` : piles de widgets verticales façon iOS Smart Stack (8 styles).
 - `dev.flexy.taskflow` : 10 animations 3D pour le Task Changer (Applis récentes).
 - `dev.flexy.fontstudio` : changement de police système en 1 clic via `su` (6 polices intégrées + import `.ttf/.otf`).
+- `dev.flexy.powermenu` : ajoute un bouton **Soft Reboot** natif (et optionnellement *One UI Home*) dans le menu Alimentation Samsung (`SamsungGlobalActionsPresenter`).
 
 ## Règles de développement
 - Zéro dépendance externe lourde : Java 17 + Android SDK + `compileOnly 'de.robv.android.xposed:api:82'` uniquement.

@@ -32,6 +32,7 @@ Une seule application, un seul module LSPosed à activer, **aucune permission r�
 | **VerticalStack 1.3** | Make Up | Transforme les piles de widgets Samsung en **piles verticales façon iOS Smart Stack** avec **8 styles d'animation**, boucle infinie corrigée, indicateur vertical sur le bord droit et swipe horizontal libre pour changer de page. | `One UI Home` |
 | **TaskFlow 1.0** | Make Up | **10 animations 3D pour le Task Changer** (Applis récentes) : CoverFlow 3D, Roue, Cascade Profonde, Cube 3D, Arche, Perspective Tilt, Zoom Focus, Vague, Flip 3D, Accordéon + taille et opacité des cartes voisines. | `One UI Home` |
 | **Font Studio** | Life Up | **Changement de police système en 1 clic** (sans créer ni flasher de ZIP par police) avec aperçu interactif, 6 polices intégrées (*Plus Jakarta Sans, Inter, Manrope, Outfit, Sora, Space Grotesk*), import `.ttf/.otf` et restauration Samsung d'origine. | Root (`su` / KernelSU Next) |
+| **Power Menu** | Life Up | Ajoute un **bouton Soft Reboot natif** (et un bouton optionnel *One UI Home*) directement dans le menu Éteindre / Redémarrer de Samsung, avec confirmation en 2 clics — idéal pour ne jamais perdre son temp-root. | `SystemUI` + Root (`su`) |
 
 > Plus de détails sur chaque animation et les réglages disponibles dans **[docs/MODULES.md](docs/MODULES.md)**.
 

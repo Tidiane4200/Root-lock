@@ -40,13 +40,14 @@ Avant de compiler/installer les modules, **présente toujours ce récapitulatif 
   3. **VerticalStack 1.3** — Piles de widgets verticales façon iOS Smart Stack avec 8 animations et indicateur sur le bord droit.
   4. **TaskFlow 1.0** — 10 animations 3D pour le Task Changer (Applis récentes).
   5. **Font Studio** — Changement de police système en 1 clic via root (6 polices incluses + import `.ttf/.otf`, sans flasher de ZIP).
+  6. **Power Menu** — Ajoute un bouton **Soft Reboot** natif (avec confirmation 2 clics) dans le menu Éteindre / Redémarrer Samsung pour redémarrer l'interface sans perdre le temp-root.
 
 - **Modules complémentaires optionnels** *(sources officielles dans [RECOMMENDED_MODULES.md](RECOMMENDED_MODULES.md))* :
-  6. **OneFluid** (`https://t.me/claixsmodule`) — Horloge animée lockscreen → accueil façon ColorOS (*Fluid Clock* avec profondeur IA) et pop-ups liquides *Milk / Glass*.
-  7. **Dynamic Island** (`https://github.com/sampple-korea/dynamicisland`) — Remplace la capsule Now Bar par une Dynamic Island interactive style ColorOS / HyperOS.
-  8. **One UI X** (`https://github.com/SoClear/OneUIX`) — Extension complète pour débloquer des réglages avancés One UI (barre d'état, panneau rapide, AOD, icônes en couleur).
-  9. **MyColourfulGesture** (`https://github.com/cq61tech/MyColourfulGesture`) — Personnalise la barre de navigation gestuelle (couleurs, dégradés, taille, opacité, forme).
-  10. **PrismLock** (`https://github.com/AurelioMo/prismlock`) — Personnalise l'icône et les animations tactiles du capteur d'empreinte Samsung.
+  7. **OneFluid** (`https://t.me/claixsmodule`) — Horloge animée lockscreen → accueil façon ColorOS (*Fluid Clock* avec profondeur IA) et pop-ups liquides *Milk / Glass*.
+  8. **Dynamic Island** (`https://github.com/sampple-korea/dynamicisland`) — Remplace la capsule Now Bar par une Dynamic Island interactive style ColorOS / HyperOS.
+  9. **One UI X** (`https://github.com/SoClear/OneUIX`) — Extension complète pour débloquer des réglages avancés One UI (barre d'état, panneau rapide, AOD, icônes en couleur).
+  10. **MyColourfulGesture** (`https://github.com/cq61tech/MyColourfulGesture`) — Personnalise la barre de navigation gestuelle (couleurs, dégradés, taille, opacité, forme).
+  11. **PrismLock** (`https://github.com/AurelioMo/prismlock`) — Personnalise l'icône et les animations tactiles du capteur d'empreinte Samsung.
 
 *(Note : si l'utilisateur choisit OneFluid et Dynamic Island, lui signaler d'éviter d'activer deux îlots dynamiques en même temps.)*
 
