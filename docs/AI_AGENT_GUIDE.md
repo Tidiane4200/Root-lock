@@ -31,7 +31,27 @@ adb shell "su -c id" 2>&1
   1. Vérifier si les APK nécessaires (**[KernelSU Next](https://github.com/KernelSU-Next/KernelSU-Next)**, **Vector / LSPosed**, ou APK locaux déjà présents dans le dossier Téléchargements de l'utilisateur) sont installés ; sinon les installer automatiquement via `adb install -r`.
   2. Lancer l'application concernée sur le téléphone (`adb shell monkey -p <package> 1`) et indiquer en une phrase à l'utilisateur sur quoi appuyer pour activer son environnement root et Vector, puis attendre sa confirmation.
 
-### Étape 3 — Compilation & installation automatique de Fluid Lock
+### Étape 3 — Demander à l'utilisateur quels modules il souhaite (OBLIGATOIRE avant d'installer)
+Avant de compiler/installer les modules, **présente toujours ce récapitulatif court à l'utilisateur et demande-lui lesquels il veut installer/activer** (ex. « Tous » ou une sélection par numéros) :
+
+- **Suite principale — Fluid Lock** *(1 seule appli façon Good Lock qui regroupe 5 modules activables séparément)* :
+  1. **Fluid Motion 2.1** — 18 presets d'animations de déverrouillage, retour vers appli et volet rapide (iOS, Pixel, HyperOS, ColorOS, One UI + styles originaux).
+  2. **PageFlow 1.1** — 10 transitions 3D/fluides au changement de page sur l'écran d'accueil et le tiroir d'applis.
+  3. **VerticalStack 1.3** — Piles de widgets verticales façon iOS Smart Stack avec 8 animations et indicateur sur le bord droit.
+  4. **TaskFlow 1.0** — 10 animations 3D pour le Task Changer (Applis récentes).
+  5. **Font Studio** — Changement de police système en 1 clic via root (6 polices incluses + import `.ttf/.otf`, sans flasher de ZIP).
+
+- **Modules complémentaires optionnels** *(sources officielles dans [RECOMMENDED_MODULES.md](RECOMMENDED_MODULES.md))* :
+  6. **OneFluid** (`https://t.me/claixsmodule`) — Horloge animée lockscreen → accueil façon ColorOS (*Fluid Clock* avec profondeur IA) et pop-ups liquides *Milk / Glass*.
+  7. **Dynamic Island** (`https://github.com/sampple-korea/dynamicisland`) — Remplace la capsule Now Bar par une Dynamic Island interactive style ColorOS / HyperOS.
+  8. **One UI X** (`https://github.com/SoClear/OneUIX`) — Extension complète pour débloquer des réglages avancés One UI (barre d'état, panneau rapide, AOD, icônes en couleur).
+  9. **MyColourfulGesture** (`https://github.com/cq61tech/MyColourfulGesture`) — Personnalise la barre de navigation gestuelle (couleurs, dégradés, taille, opacité, forme).
+  10. **PrismLock** (`https://github.com/AurelioMo/prismlock`) — Personnalise l'icône et les animations tactiles du capteur d'empreinte Samsung.
+
+*(Note : si l'utilisateur choisit OneFluid et Dynamic Island, lui signaler d'éviter d'activer deux îlots dynamiques en même temps.)*
+
+### Étape 4 — Compilation & installation automatique des modules choisis
+1. **Installer Fluid Lock** (si choisi) :
 ```bash
 # Compiler Fluid Lock (ou utiliser l'APK release déjà présent)
 gradle assembleRelease
@@ -47,13 +67,11 @@ for pkg in dev.flexy.fluidmotion dev.flexy.pageflow dev.flexy.verticalstack dev.
 done
 ```
 
-### Étape 4 — Installation automatique des modules complémentaires (optionnel)
-Télécharger depuis leurs sources officielles (**[RECOMMENDED_MODULES.md](RECOMMENDED_MODULES.md)**) et installer via `adb install -r` les modules souhaités par l'utilisateur :
-- **Dynamic Island** : `https://github.com/sampple-korea/dynamicisland`
-- **One UI X** : `https://github.com/SoClear/OneUIX`
-- **MyColourfulGesture** : `https://github.com/cq61tech/MyColourfulGesture`
-- **PrismLock** : `https://github.com/AurelioMo/prismlock`
-- **OneFluid** *(Fluid Clock)* : `https://t.me/claixsmodule` (si l'APK est déjà téléchargé en local par l'utilisateur, l'IA l'installe directement via `adb install -r`).
+2. **Installer uniquement les modules complémentaires demandés par l'utilisateur** :
+   - Télécharger le dernier APK depuis les GitHub Releases officielles (pour Dynamic Island, One UI X, MyColourfulGesture, PrismLock) ou utiliser l'APK local fourni par l'utilisateur (ex. `OneFluid.apk`), puis installer via :
+```bash
+adb install -r <module.apk>
+```
 
 ### Étape 5 — Activation des modules dans Vector / LSPosed
 - **Priorité (automatique si possible)** : ouvrir le gestionnaire Vector / LSPosed sur le téléphone et vérifier l'état des modules.

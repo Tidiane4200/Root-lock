@@ -7,8 +7,9 @@ Suis la procédure complète de **[docs/AI_AGENT_GUIDE.md](docs/AI_AGENT_GUIDE.m
 1. **Mode Automatique en priorité via ADB** :
    - Détecte le téléphone (`adb devices`), son modèle et sa version One UI.
    - Vérifie le root (`adb shell "su -c id"`).
+   - **Avant d'installer les modules**, présente à l'utilisateur la liste claire (avec une courte description de chaque module) des modules inclus dans **Fluid Lock** et des **modules complémentaires optionnels**, puis demande-lui lesquels il souhaite installer/activer.
    - Compile **Fluid Lock** (`gradle assembleDebug` ou `gradle assembleRelease` — voir [docs/BUILD.md](docs/BUILD.md)) et installe l'APK via `adb install -r`.
-   - Propose et installe automatiquement les modules complémentaires officiels listés dans **[docs/RECOMMENDED_MODULES.md](docs/RECOMMENDED_MODULES.md)** (ou tout APK local présent sur le PC de l'utilisateur).
+   - Télécharge et installe uniquement les modules complémentaires choisis par l'utilisateur (voir **[docs/RECOMMENDED_MODULES.md](docs/RECOMMENDED_MODULES.md)** ou ses APK locaux).
    - Redémarre `One UI Home` (`adb shell am force-stop com.sec.android.app.launcher`), lance `dev.flexy.fluidlock/.HubActivity` et vérifie l'absence d'erreur dans `adb logcat`.
 2. **Fallback guidé (1 phrase)** :
    - Ne demande jamais de code PIN / mot de passe et ne désactive pas le verrouillage d'écran.
