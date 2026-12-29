@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
@@ -138,7 +139,10 @@ public final class MainActivity extends Activity {
     // Font list & actions
     private LinearLayout fontListContainer;
     private Button applyBtn;
+    private Button exportZipBtn;
+    private Button samsungFontsBtn;
     private Button restoreBtn;
+    private boolean ksudAvailable;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -550,15 +554,41 @@ public final class MainActivity extends Activity {
         this.applyBtn.setTypeface(Typeface.DEFAULT_BOLD);
         this.applyBtn.setOnClickListener(v -> applySelectedFont());
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
         alp.bottomMargin = dp(8);
         bar.addView(this.applyBtn, alp);
+
+        LinearLayout toolsRow = new LinearLayout(this);
+        toolsRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        trlp.bottomMargin = dp(8);
+        toolsRow.setLayoutParams(trlp);
+
+        this.exportZipBtn = makeButton("📦 Exporter ZIP KernelSU / Magisk", this.colorAccentText, this.colorAccentSoft, this.colorStroke);
+        this.exportZipBtn.setTextSize(12f);
+        this.exportZipBtn.setSingleLine(false);
+        this.exportZipBtn.setMaxLines(2);
+        this.exportZipBtn.setOnClickListener(v -> exportSelectedFontZip());
+        LinearLayout.LayoutParams zlp = new LinearLayout.LayoutParams(0, dp(46), 1.25f);
+        zlp.rightMargin = dp(8);
+        toolsRow.addView(this.exportZipBtn, zlp);
+
+        this.samsungFontsBtn = makeButton("⚙️ Polices Samsung", this.colorText, this.colorInner, this.colorStroke);
+        this.samsungFontsBtn.setTextSize(12.5f);
+        this.samsungFontsBtn.setSingleLine(false);
+        this.samsungFontsBtn.setMaxLines(2);
+        this.samsungFontsBtn.setOnClickListener(v -> openSamsungFontSettings());
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, dp(46), 0.95f);
+        toolsRow.addView(this.samsungFontsBtn, slp);
+
+        bar.addView(toolsRow);
 
         this.restoreBtn = makeButton("Police Samsung d'origine", this.colorDanger, this.colorDangerSoft, 0);
         this.restoreBtn.setTextSize(13.5f);
         this.restoreBtn.setOnClickListener(v -> restoreStockFont());
         bar.addView(this.restoreBtn, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
 
         return bar;
     }
@@ -701,10 +731,15 @@ public final class MainActivity extends Activity {
     }
 
     private void applyDiagnosticToUi(FontApplier.DiagnosticInfo diag) {
+        this.ksudAvailable = diag.ksudAvailable;
         if (diag.hasRoot) {
-            this.rootPill.setText(diag.globalNsActive ? "Root global prêt" : "Root isolé");
-            this.rootPill.setTextColor(diag.globalNsActive ? this.colorGreen : this.colorDanger);
-            this.rootPill.setBackground(roundRect(diag.globalNsActive ? this.colorGreenSoft : this.colorDangerSoft, dp(20), 0, 0));
+            boolean ready = diag.globalNsActive || diag.ksudAvailable;
+            String pillLabel = diag.ksudAvailable
+                    ? (diag.globalNsActive ? "KSU + Root global" : "KernelSU prêt")
+                    : (diag.globalNsActive ? "Root global prêt" : "Root isolé");
+            this.rootPill.setText(pillLabel);
+            this.rootPill.setTextColor(ready ? this.colorGreen : this.colorDanger);
+            this.rootPill.setBackground(roundRect(ready ? this.colorGreenSoft : this.colorDangerSoft, dp(20), 0, 0));
 
             String resolved = (diag.installedFontName != null && !diag.installedFontName.isEmpty())
                     ? diag.installedFontName
@@ -714,20 +749,21 @@ public final class MainActivity extends Activity {
             refreshActiveStatus();
             rebuildFontList();
 
+            String ksudTag = diag.ksudAvailable ? "ksud ✓ · " : "";
             if (diag.globalNsActive) {
-                this.diagStatusTv.setText("Diagnostic Root & Montages : Namespace global actif ("
+                this.diagStatusTv.setText("Diagnostic Root & Montages : " + ksudTag + "Namespace global ("
                         + diag.nsMethod + ") · " + diag.mountedCount + " police(s) dans /proc/1/mounts");
-                this.diagStatusTv.setTextColor(diag.mountedCount > 0 ? this.colorGreen : this.colorSub);
+                this.diagStatusTv.setTextColor((diag.mountedCount > 0 || diag.ksudAvailable) ? this.colorGreen : this.colorSub);
             } else {
-                this.diagStatusTv.setText("Diagnostic Root & Montages : Namespace isolé (su -mm / nsenter inactif) · "
+                this.diagStatusTv.setText("Diagnostic Root & Montages : " + ksudTag + "Namespace isolé · "
                         + diag.mountedCount + " dans /proc/1/mounts");
-                this.diagStatusTv.setTextColor(this.colorDanger);
+                this.diagStatusTv.setTextColor(diag.ksudAvailable ? this.colorAccentText : this.colorDanger);
             }
         } else {
             this.rootPill.setText("Root requis");
             this.rootPill.setTextColor(this.colorDanger);
             this.rootPill.setBackground(roundRect(this.colorDangerSoft, dp(20), 0, 0));
-            this.diagStatusTv.setText("Diagnostic Root & Montages : Accès root indisponible");
+            this.diagStatusTv.setText("Diagnostic Root & Montages : Accès root indisponible (Export ZIP disponible)");
             this.diagStatusTv.setTextColor(this.colorDanger);
         }
     }
@@ -771,10 +807,17 @@ public final class MainActivity extends Activity {
                         refreshActiveStatus();
                         rebuildFontList();
 
-                        String msg = target.name + " est installée (module système persistant) et vérifiée dans /proc/1/mounts sur "
-                                + res.mountedCount + " polices système.\n\n"
-                                + "Effectuez un rapide Soft Reboot pour que Zygote, SystemUI et One UI Home l'affichent partout.";
-                        showSoftRebootDialog("Police appliquée !", msg);
+                        StringBuilder msg = new StringBuilder();
+                        msg.append(target.name).append(" est prête !\n\n");
+                        if (res.diagnostic != null && !res.diagnostic.isEmpty()) {
+                            msg.append(res.diagnostic).append("\n\n");
+                        }
+                        if (res.mountedCount > 0) {
+                            msg.append("Effectuez un rapide Soft Reboot (ou un redémarrage complet si KernelSU vient d'installer le module) pour l'afficher partout dans One UI.");
+                        } else {
+                            msg.append("Le module KernelSU Next a été installé nativement : redémarrez le téléphone pour appliquer la police partout dans One UI.");
+                        }
+                        showSoftRebootDialog("Police appliquée !", msg.toString());
                     } else {
                         showErrorDialog("Échec du montage global", res.error);
                     }
@@ -819,11 +862,126 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void exportSelectedFontZip() {
+        if (this.busy) return;
+        if (this.selectedFont == null) {
+            Toast.makeText(this, "Sélectionnez d'abord une police.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        final FontOption target = this.selectedFont;
+        setBusy(true, "Création du ZIP…");
+
+        this.io.execute(() -> {
+            File tmpCache = null;
+            try {
+                File sourceFile;
+                if (target.localFile != null) {
+                    sourceFile = target.localFile;
+                } else {
+                    try (InputStream in = getAssets().open(target.assetPath)) {
+                        tmpCache = FontApplier.copyStreamToCache(this, in, "pending_zip_font.ttf");
+                    }
+                    sourceFile = tmpCache;
+                }
+
+                FontApplier.ExportZipResult res = FontApplier.exportKsuModuleZip(this, sourceFile, target.name);
+                if (tmpCache != null) {
+                    //noinspection ResultOfMethodCallIgnored
+                    tmpCache.delete();
+                }
+
+                this.mainHandler.post(() -> {
+                    setBusy(false, null);
+                    if (res.success) {
+                        showZipExportedDialog(target.name, res);
+                    } else {
+                        showErrorDialog("Échec de l'export ZIP", res.error);
+                    }
+                });
+            } catch (Throwable t) {
+                if (tmpCache != null) {
+                    //noinspection ResultOfMethodCallIgnored
+                    tmpCache.delete();
+                }
+                this.mainHandler.post(() -> {
+                    setBusy(false, null);
+                    showErrorDialog("Erreur", "Impossible de créer le ZIP : " + t.getMessage());
+                });
+            }
+        });
+    }
+
+    private void showZipExportedDialog(String fontName, FontApplier.ExportZipResult res) {
+        String message = "Module KernelSU / Magisk créé pour " + fontName + " :\n\n"
+                + res.savedPath + "\n\n"
+                + "Ouvrez KernelSU Next ou Magisk → Modules → Installer depuis le stockage, sélectionnez ce ZIP, puis redémarrez.";
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle("ZIP KernelSU / Magisk prêt !")
+                .setMessage(message)
+                .setNegativeButton("Fermer", null);
+
+        if (this.ksudAvailable && res.zipFile != null) {
+            builder.setPositiveButton("Flasher via ksud", (d, w) -> flashZipViaKsud(fontName, res.zipFile));
+        } else {
+            builder.setPositiveButton("OK", null);
+        }
+        builder.show();
+    }
+
+    private void flashZipViaKsud(String fontName, File zipFile) {
+        if (this.busy) return;
+        setBusy(true, "Installation ksud…");
+        this.io.execute(() -> {
+            FontApplier.ExecResult res = FontApplier.installKsuModuleZip(zipFile);
+            FontApplier.DiagnosticInfo diag = FontApplier.checkDiagnostic();
+            this.mainHandler.post(() -> {
+                setBusy(false, null);
+                applyDiagnosticToUi(diag);
+                if (res.exitCode == 0) {
+                    this.activeFontName = fontName;
+                    this.prefs.edit().putString(KEY_ACTIVE_FONT, fontName).apply();
+                    refreshActiveStatus();
+                    rebuildFontList();
+                    showSoftRebootDialog(
+                            "Module flashé via ksud !",
+                            fontName + " a été installé nativement via KernelSU Next (ksud).\n\n"
+                                    + "Redémarrez le téléphone pour que KernelSU monte la police sur tout One UI."
+                    );
+                } else {
+                    showErrorDialog("Échec ksud module install",
+                            res.output != null && !res.output.isEmpty() ? res.output : "Code de sortie " + res.exitCode);
+                }
+            });
+        });
+    }
+
+    private void openSamsungFontSettings() {
+        Intent[] candidates = new Intent[]{
+                new Intent("com.samsung.settings.FONT_STYLE"),
+                new Intent().setClassName("com.android.settings", "com.samsung.android.settings.display.FontPreview"),
+                new Intent().setClassName("com.android.settings", "com.android.settings.Settings$FontPreviewActivity"),
+                new Intent(Settings.ACTION_DISPLAY_SETTINGS)
+        };
+        for (Intent intent : candidates) {
+            try {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
+        Toast.makeText(this, "Impossible d'ouvrir les paramètres de police Samsung.", Toast.LENGTH_SHORT).show();
+    }
+
     private void setBusy(boolean isBusy, String statusText) {
         this.busy = isBusy;
         this.applyBtn.setEnabled(!isBusy);
+        this.exportZipBtn.setEnabled(!isBusy);
         this.restoreBtn.setEnabled(!isBusy);
         this.applyBtn.setAlpha(isBusy ? 0.65f : 1.0f);
+        this.exportZipBtn.setAlpha(isBusy ? 0.65f : 1.0f);
         this.restoreBtn.setAlpha(isBusy ? 0.65f : 1.0f);
         this.applyBtn.setText(isBusy && statusText != null ? statusText : "Appliquer cette police");
     }

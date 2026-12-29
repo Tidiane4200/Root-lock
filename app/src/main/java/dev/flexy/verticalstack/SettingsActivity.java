@@ -70,6 +70,10 @@ public final class SettingsActivity extends Activity {
             cfg.enabled = checked;
             cfg.save(this);
         }));
+        mainCard.addView(makeSwitchRow("Mode vertical (décoché = animations en mode horizontal)", "Active le défilement vertical ; décoché = garde le swipe horizontal avec les 8 animations", cfg.verticalMode, checked -> {
+            cfg.verticalMode = checked;
+            cfg.save(this);
+        }));
         root.addView(mainCard);
 
         root.addView(makeSectionTitle("Style d'animation"));

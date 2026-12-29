@@ -17,6 +17,7 @@ public final class Settings {
     public static final String KEY_VERTICAL_INDICATOR = "vertical_indicator";
     public static final String KEY_INVERT = "invert";
     public static final String KEY_HORIZ_PAGE = "horiz_page";
+    public static final String KEY_VERTICAL_MODE = "vertical_mode";
 
     public static final int STYLE_IOS_STACK = 0;
     public static final int STYLE_BARREL_3D = 1;
@@ -56,6 +57,7 @@ public final class Settings {
     public boolean verticalIndicator = true;
     public boolean invert = false;
     public boolean horizPage = true;
+    public boolean verticalMode = true;
 
     public static Settings fromPrefs(SharedPreferences p) {
         Settings s = new Settings();
@@ -67,6 +69,7 @@ public final class Settings {
         s.verticalIndicator = p.getBoolean(KEY_VERTICAL_INDICATOR, true);
         s.invert = p.getBoolean(KEY_INVERT, false);
         s.horizPage = p.getBoolean(KEY_HORIZ_PAGE, true);
+        s.verticalMode = p.getBoolean(KEY_VERTICAL_MODE, true);
         return s;
     }
 
@@ -80,6 +83,7 @@ public final class Settings {
         s.verticalIndicator = b.getBoolean(KEY_VERTICAL_INDICATOR, true);
         s.invert = b.getBoolean(KEY_INVERT, false);
         s.horizPage = b.getBoolean(KEY_HORIZ_PAGE, true);
+        s.verticalMode = b.getBoolean(KEY_VERTICAL_MODE, true);
         return s;
     }
 
@@ -93,6 +97,7 @@ public final class Settings {
                 .putBoolean(KEY_VERTICAL_INDICATOR, verticalIndicator)
                 .putBoolean(KEY_INVERT, invert)
                 .putBoolean(KEY_HORIZ_PAGE, horizPage)
+                .putBoolean(KEY_VERTICAL_MODE, verticalMode)
                 .apply();
         try {
             ctx.getContentResolver().notifyChange(CONTENT_URI, null);

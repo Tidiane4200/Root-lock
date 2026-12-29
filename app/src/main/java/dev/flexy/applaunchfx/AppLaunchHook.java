@@ -6,6 +6,7 @@ import android.animation.TimeInterpolator;
 import android.app.ActivityOptions;
 import android.content.Context;
 import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
@@ -18,10 +19,23 @@ import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
 
 public final class AppLaunchHook {
+    private static final String HONEYSPACE_ICON_CLASS = "com.honeyspace.ui.common.iconview.IconViewImpl";
+    private static final float MAX_TAP_TRAVEL_DP = 14f;
+    private static final long MAX_TAP_DURATION_MS = 400L;
+
     private static volatile boolean installed = false;
     private static volatile long lastOverlayLaunchMs = 0L;
     private static volatile WeakReference<Context> lastContextRef = new WeakReference<>(null);
     private static final WeakHashMap<View, Long> lastIconAnimMs = new WeakHashMap<>();
+    private static final WeakHashMap<View, TapState> tapStates = new WeakHashMap<>();
+
+    private static final class TapState {
+        float downX;
+        float downY;
+        long downTimeMs;
+        boolean moved;
+        boolean pressedAnimApplied;
+    }
 
     public static void install(ClassLoader cl) {
         if (installed) return;
@@ -29,8 +43,184 @@ public final class AppLaunchHook {
             if (installed) return;
             installed = true;
 
+            hookIconDispatchTouch(cl);
             hookIconPerformClick();
             hookActivityOptions();
+        }
+    }
+
+    private static void hookIconDispatchTouch(ClassLoader cl) {
+        Class<?> iconCls = (cl != null)
+                ? XposedHelpers.findClassIfExists(HONEYSPACE_ICON_CLASS, cl)
+                : null;
+
+        XC_MethodHook touchHook = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                try {
+                    View v = (View) param.thisObject;
+                    MotionEvent ev = (MotionEvent) param.args[0];
+                    if (v == null || ev == null) return;
+                    if (!isLauncherAppIconView(v)) return;
+                    handleIconTouch(v, ev);
+                } catch (Throwable ignored) {
+                }
+            }
+        };
+
+        boolean hookedSpecific = false;
+        if (iconCls != null) {
+            try {
+                // Only hook directly on IconViewImpl if it declares dispatchTouchEvent;
+                // otherwise walk up or fall back to View.dispatchTouchEvent so Xposed never misses it.
+                iconCls.getDeclaredMethod("dispatchTouchEvent", MotionEvent.class);
+                XposedHelpers.findAndHookMethod(iconCls, "dispatchTouchEvent", MotionEvent.class, touchHook);
+                hookedSpecific = true;
+                XposedBridge.log("AppLaunchFX: hooked IconViewImpl");
+            } catch (NoSuchMethodException ignored) {
+                // IconViewImpl inherits dispatchTouchEvent from View/ViewGroup — hook View.class below
+            } catch (Throwable t) {
+                XposedBridge.log("AppLaunchFX: direct IconViewImpl hook err: " + t);
+            }
+        }
+
+        if (!hookedSpecific) {
+            try {
+                XposedHelpers.findAndHookMethod(View.class, "dispatchTouchEvent", MotionEvent.class, touchHook);
+                if (iconCls != null) {
+                    XposedBridge.log("AppLaunchFX: hooked IconViewImpl");
+                } else {
+                    XposedBridge.log("AppLaunchFX: hooked View.dispatchTouchEvent (fallback)");
+                }
+            } catch (Throwable t) {
+                XposedBridge.log("AppLaunchFX: hook dispatchTouchEvent failed: " + t);
+            }
+        }
+    }
+
+    private static void handleIconTouch(View v, MotionEvent ev) {
+        int action = ev.getActionMasked();
+        Context ctx = v.getContext();
+        if (ctx != null) {
+            lastContextRef = new WeakReference<>(ctx.getApplicationContext() != null
+                    ? ctx.getApplicationContext() : ctx);
+        }
+
+        if (action == MotionEvent.ACTION_DOWN) {
+            TapState st = new TapState();
+            st.downX = ev.getRawX();
+            st.downY = ev.getRawY();
+            st.downTimeMs = SystemClock.uptimeMillis();
+            st.moved = false;
+            st.pressedAnimApplied = false;
+
+            Settings cfg = RemoteSettings.get(ctx);
+            if (cfg != null && cfg.enabled && cfg.iconFeedback) {
+                st.pressedAnimApplied = true;
+                applyPressAnticipation(v, cfg);
+            }
+            synchronized (tapStates) {
+                tapStates.put(v, st);
+            }
+            return;
+        }
+
+        TapState st;
+        synchronized (tapStates) {
+            st = tapStates.get(v);
+        }
+        if (st == null) return;
+
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (!st.moved) {
+                float density = v.getResources().getDisplayMetrics().density;
+                float maxTravelPx = MAX_TAP_TRAVEL_DP * density;
+                float dx = ev.getRawX() - st.downX;
+                float dy = ev.getRawY() - st.downY;
+                if ((dx * dx + dy * dy) > (maxTravelPx * maxTravelPx)) {
+                    st.moved = true;
+                    if (st.pressedAnimApplied) {
+                        st.pressedAnimApplied = false;
+                        restorePressAnticipation(v);
+                    }
+                }
+            }
+            return;
+        }
+
+        if (action == MotionEvent.ACTION_CANCEL) {
+            synchronized (tapStates) {
+                tapStates.remove(v);
+            }
+            if (st.pressedAnimApplied) {
+                restorePressAnticipation(v);
+            }
+            return;
+        }
+
+        if (action == MotionEvent.ACTION_UP) {
+            synchronized (tapStates) {
+                tapStates.remove(v);
+            }
+            long elapsed = SystemClock.uptimeMillis() - st.downTimeMs;
+            float density = v.getResources().getDisplayMetrics().density;
+            float maxTravelPx = MAX_TAP_TRAVEL_DP * density;
+            float dx = ev.getRawX() - st.downX;
+            float dy = ev.getRawY() - st.downY;
+            boolean withinTravel = !st.moved && (dx * dx + dy * dy) <= (maxTravelPx * maxTravelPx);
+
+            if (withinTravel && elapsed < MAX_TAP_DURATION_MS) {
+                Settings cfg = RemoteSettings.get(ctx);
+                if (cfg != null && cfg.enabled) {
+                    if (cfg.windowTransition) {
+                        triggerLaunchOverlay(v, cfg);
+                    }
+                    if (cfg.iconFeedback) {
+                        triggerIconTapAnim(v, cfg);
+                    }
+                    return;
+                }
+            }
+            if (st.pressedAnimApplied) {
+                restorePressAnticipation(v);
+            }
+        }
+    }
+
+    private static void applyPressAnticipation(final View icon, final Settings cfg) {
+        try {
+            long dur = Math.max(36L, Math.round(52L * (cfg.speedPercent / 100f)));
+            icon.animate().cancel();
+            icon.animate()
+                    .scaleX(0.91f)
+                    .scaleY(0.91f)
+                    .setDuration(dur)
+                    .setInterpolator(new DecelerateInterpolator(1.6f))
+                    .setListener(null)
+                    .start();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void restorePressAnticipation(final View icon) {
+        try {
+            icon.animate().cancel();
+            icon.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .translationY(0f)
+                    .rotation(0f)
+                    .setDuration(110L)
+                    .setInterpolator(new DecelerateInterpolator(1.5f))
+                    .setListener(new AnimatorListenerAdapter() {
+                        @Override
+                        public void onAnimationEnd(Animator animation) {
+                            resetView(icon);
+                        }
+                    })
+                    .start();
+        } catch (Throwable ignored) {
+            resetView(icon);
         }
     }
 
@@ -48,7 +238,7 @@ public final class AppLaunchHook {
                                     ? ctx.getApplicationContext() : ctx);
                         }
                         Settings cfg = RemoteSettings.get(ctx);
-                        if (!cfg.enabled) return;
+                        if (cfg == null || !cfg.enabled) return;
 
                         if (cfg.iconFeedback) {
                             triggerIconTapAnim(v, cfg);
@@ -77,10 +267,10 @@ public final class AppLaunchHook {
                                 ? ctx.getApplicationContext() : ctx);
                     }
                     Settings cfg = RemoteSettings.get(ctx);
-                    if (!cfg.enabled) return;
+                    if (cfg == null || !cfg.enabled) return;
 
-                    // Fallback trigger if an icon launched via gesture/shortcut bypassing performClick
-                    if (source != null) {
+                    // Fallback trigger if an icon launched via gesture/shortcut bypassing touch/click
+                    if (source != null && !isFolderView(source)) {
                         if (cfg.iconFeedback) {
                             triggerIconTapAnim(source, cfg);
                         }
@@ -132,12 +322,19 @@ public final class AppLaunchHook {
         }
     }
 
+    private static boolean isFolderView(View v) {
+        if (v == null) return false;
+        String name = v.getClass().getName();
+        return name.contains("Folder") || name.contains("folder");
+    }
+
     private static boolean isLauncherAppIconView(View v) {
         if (v == null) return false;
         String name = v.getClass().getName();
         // Exclude folder icons so FolderFlow owns folder interactions cleanly
-        if (name.contains("Folder")) return false;
-        return name.contains("IconView")
+        if (name.contains("Folder") || name.contains("folder")) return false;
+        return HONEYSPACE_ICON_CLASS.equals(name)
+                || name.contains("IconView")
                 || name.contains("AppIcon")
                 || name.contains("Shortcut")
                 || name.contains("BubbleTextView");
@@ -176,12 +373,11 @@ public final class AppLaunchHook {
         if (icon == null || cfg == null) return;
         try {
             icon.animate().cancel();
-            resetView(icon);
 
             float density = icon.getResources().getDisplayMetrics().density;
             float b = cfg.bounce / 100f;
-            long pressDur = Math.max(40L, Math.round(62L * (cfg.speedPercent / 100f)));
-            long releaseDur = Math.max(105L, computeDuration(220L, cfg));
+            long pressDur = Math.max(36L, Math.round(52L * (cfg.speedPercent / 100f)));
+            long releaseDur = Math.max(105L, computeDuration(210L, cfg));
 
             float pressScale;
             float liftY = 0f;
@@ -190,32 +386,32 @@ public final class AppLaunchHook {
 
             switch (cfg.style) {
                 case Settings.STYLE_PORTAL_RIPPLE:
-                    pressScale = 0.84f;
+                    pressScale = 0.86f;
                     releaseInterp = new OvershootInterpolator(1.0f + b * 1.4f);
                     break;
                 case Settings.STYLE_VORTEX_BLOOM:
-                    pressScale = 0.82f;
-                    spinDeg = -9f;
-                    releaseInterp = new OvershootInterpolator(1.1f + b * 1.5f);
+                    pressScale = 0.84f;
+                    spinDeg = -8f;
+                    releaseInterp = new OvershootInterpolator(1.1f + b * 1.45f);
                     break;
                 case Settings.STYLE_WARP_TUNNEL:
-                    pressScale = 0.78f;
+                    pressScale = 0.82f;
                     releaseInterp = new PathInterpolator(0.20f, 1.0f, 0.30f, 1.0f);
                     break;
                 case Settings.STYLE_LIQUID_SPLASH:
-                    pressScale = 0.80f;
-                    releaseInterp = new OvershootInterpolator(1.35f + b * 1.65f);
+                    pressScale = 0.84f;
+                    releaseInterp = new OvershootInterpolator(1.3f + b * 1.6f);
                     break;
                 case Settings.STYLE_PRISM_BURST:
-                    pressScale = 0.86f;
+                    pressScale = 0.87f;
                     liftY = -4f * density;
                     releaseInterp = new OvershootInterpolator(0.95f + b * 1.25f);
                     break;
                 case Settings.STYLE_HYPEROS_KINETIC:
                 default:
-                    pressScale = 0.85f;
+                    pressScale = 0.86f;
                     liftY = -5f * density;
-                    releaseInterp = new OvershootInterpolator(1.15f + b * 1.45f);
+                    releaseInterp = new OvershootInterpolator(1.15f + b * 1.4f);
                     break;
             }
 

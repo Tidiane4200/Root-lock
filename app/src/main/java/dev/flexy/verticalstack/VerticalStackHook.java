@@ -10,7 +10,6 @@ import android.view.ViewParent;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.util.WeakHashMap;
 
@@ -26,7 +25,6 @@ public final class VerticalStackHook {
     private static final WeakHashMap<View, TouchState> STATES = new WeakHashMap<>();
     private static volatile Field rectField;
     private static volatile boolean rectFieldSearched = false;
-    private static volatile Constructor<?> intRangeCtor;
 
     private static final class TouchState {
         float downX;
@@ -90,14 +88,6 @@ public final class VerticalStackHook {
         Class<?> fastRvCls = XposedHelpers.findClassIfExists(CLS_FAST_RV, cl);
         Class<?> containerCls = XposedHelpers.findClassIfExists(CLS_STACK_CONTAINER, cl);
 
-        try {
-            Class<?> intRangeCls = XposedHelpers.findClassIfExists("kotlin.ranges.IntRange", cl);
-            if (intRangeCls != null) {
-                intRangeCtor = intRangeCls.getConstructor(int.class, int.class);
-            }
-        } catch (Throwable ignored) {
-        }
-
         // 1. Touch interception: vertical swipe -> widget stack, horizontal swipe -> workspace page
         try {
             XposedHelpers.findAndHookMethod(stackRvCls, "onInterceptTouchEvent", MotionEvent.class, new XC_MethodHook() {
@@ -106,7 +96,7 @@ public final class VerticalStackHook {
                     try {
                         ViewGroup v = (ViewGroup) param.thisObject;
                         Settings cfg = RemoteSettings.get(v.getContext());
-                        if (!cfg.enabled) return;
+                        if (!cfg.enabled || !cfg.verticalMode) return;
                         MotionEvent ev = (MotionEvent) param.args[0];
                         if (ev == null) return;
 
@@ -189,7 +179,7 @@ public final class VerticalStackHook {
                     try {
                         ViewGroup v = (ViewGroup) param.thisObject;
                         Settings cfg = RemoteSettings.get(v.getContext());
-                        if (!cfg.enabled) return;
+                        if (!cfg.enabled || !cfg.verticalMode) return;
                         MotionEvent ev = (MotionEvent) param.args[0];
                         if (ev == null) return;
 
@@ -255,29 +245,8 @@ public final class VerticalStackHook {
             XposedBridge.log("VerticalStack: hook onTouchEvent failed: " + t);
         }
 
-        // 3. Ensure all visible/transitioning children are drawn during vertical scroll (even when looping!)
+        // 3. Apply vertical or horizontal stack transforms right before draw
         if (fastRvCls != null) {
-            try {
-                XposedHelpers.findAndHookMethod(fastRvCls, "getVisibleChildrenRange", new XC_MethodHook() {
-                    @Override
-                    protected void beforeHookedMethod(MethodHookParam param) {
-                        try {
-                            if (!stackRvCls.isInstance(param.thisObject)) return;
-                            ViewGroup rv = (ViewGroup) param.thisObject;
-                            Settings cfg = RemoteSettings.get(rv.getContext());
-                            if (!cfg.enabled) return;
-                            int count = rv.getChildCount();
-                            if (count > 0 && intRangeCtor != null) {
-                                param.setResult(intRangeCtor.newInstance(0, count - 1));
-                            }
-                        } catch (Throwable ignored) {
-                        }
-                    }
-                });
-            } catch (Throwable t) {
-                XposedBridge.log("VerticalStack: hook getVisibleChildrenRange failed: " + t);
-            }
-
             try {
                 XposedHelpers.findAndHookMethod(fastRvCls, "dispatchDraw", Canvas.class, new XC_MethodHook() {
                     @Override
@@ -373,48 +342,44 @@ public final class VerticalStackHook {
         if (w <= 0 || h <= 0) return;
 
         // Clip children cleanly inside the widget bounds during vertical transitions
-        if (!rv.getClipChildren()) rv.setClipChildren(true);
-        if (!rv.getClipToPadding()) rv.setClipToPadding(true);
+        if (cfg.verticalMode) {
+            if (!rv.getClipChildren()) rv.setClipChildren(true);
+            if (!rv.getClipToPadding()) rv.setClipToPadding(true);
+        }
 
         int scrollX = rv.getScrollX();
         int[] pageScrolls = getPageScrolls(rv, count);
+
+        // Only treat children with visibility == VISIBLE && measuredWidth > 0 as real stack items
+        int minScroll = Integer.MAX_VALUE;
+        int maxScroll = Integer.MIN_VALUE;
+        int realCount = 0;
+        int firstRealScroll = 0;
+        int secondRealScroll = 0;
+        for (int i = 0; i < count; i++) {
+            View child = rv.getChildAt(i);
+            if (child == null || child.getVisibility() != View.VISIBLE || child.getMeasuredWidth() <= 0) {
+                continue;
+            }
+            int ps = getScrollForChild(rv, pageScrolls, i, child);
+            if (realCount == 0) firstRealScroll = ps;
+            else if (realCount == 1) secondRealScroll = ps;
+            if (ps < minScroll) minScroll = ps;
+            if (ps > maxScroll) maxScroll = ps;
+            realCount++;
+        }
+        if (realCount <= 0 || minScroll == Integer.MAX_VALUE) return;
+
         float pageSpan = w;
-        if (count > 1 && pageScrolls != null) {
-            int diff = Math.abs(pageScrolls[1] - pageScrolls[0]);
+        if (realCount > 1) {
+            int diff = Math.abs(secondRealScroll - firstRealScroll);
             if (diff > 0) pageSpan = diff;
         }
 
-        int minScroll = Integer.MAX_VALUE;
-        int maxScroll = Integer.MIN_VALUE;
-        for (int i = 0; i < count; i++) {
-            View child = rv.getChildAt(i);
-            if (child == null) continue;
-            int ps = getScrollForChild(rv, pageScrolls, i, child);
-            if (ps < minScroll) minScroll = ps;
-            if (ps > maxScroll) maxScroll = ps;
-        }
-        if (minScroll == Integer.MAX_VALUE) return;
-
-        // Only treat as genuine infinite-loop wrap when FastRecyclerView scrolls strictly past
-        // [minScroll - pageSpan*0.15f, maxScroll + pageSpan*0.15f] with count >= 3.
-        // Normal scrolling and edge overscroll never wrap modulo count; overscroll uses smooth
-        // 0.35x rubber-band resistance so opposite widgets never teleport into view.
-        float loopMargin = pageSpan * 0.15f;
-        boolean loopLow = count >= 3 && scrollX < (minScroll - loopMargin);
-        boolean loopHigh = count >= 3 && scrollX > (maxScroll + loopMargin);
-
-        float effectiveScrollX;
-        if (loopLow || loopHigh) {
-            effectiveScrollX = scrollX;
-        } else if (scrollX < minScroll) {
-            float over = scrollX - minScroll;
-            effectiveScrollX = minScroll + (over * 0.35f);
-        } else if (scrollX > maxScroll) {
-            float over = scrollX - maxScroll;
-            effectiveScrollX = maxScroll + (over * 0.35f);
-        } else {
-            effectiveScrollX = scrollX;
-        }
+        boolean wrappingHigh = realCount >= 2 && scrollX > maxScroll;
+        boolean wrappingLow = realCount >= 2 && scrollX < minScroll;
+        float wrapFracHigh = wrappingHigh ? Math.max(0f, Math.min(1f, (scrollX - maxScroll) / pageSpan)) : 0f;
+        float wrapFracLow = wrappingLow ? Math.max(0f, Math.min(1f, (minScroll - scrollX) / pageSpan)) : 0f;
 
         float density = rv.getResources().getDisplayMetrics().density;
         float cameraDist = 11000f * density;
@@ -422,32 +387,30 @@ public final class VerticalStackHook {
 
         for (int i = 0; i < count; i++) {
             View child = rv.getChildAt(i);
-            if (child == null) continue;
+            if (child == null || child.getVisibility() != View.VISIBLE || child.getMeasuredWidth() <= 0) {
+                continue;
+            }
 
             int ps = getScrollForChild(rv, pageScrolls, i, child);
-            float p; // 0 = centered, +1 = below/next, -1 = above/prev
-            if (loopLow) {
-                float u = Math.max(0f, Math.min(1f, (minScroll - loopMargin - scrollX) / Math.max(1f, pageSpan - loopMargin)));
-                float edgeP = (loopMargin * 0.35f) / pageSpan;
-                if (ps == minScroll) {
-                    p = edgeP + u * (1f - edgeP);
-                } else if (ps == maxScroll) {
-                    p = -1f + u;
-                } else {
-                    p = 2f;
-                }
-            } else if (loopHigh) {
-                float u = Math.max(0f, Math.min(1f, (scrollX - (maxScroll + loopMargin)) / Math.max(1f, pageSpan - loopMargin)));
-                float edgeP = (loopMargin * 0.35f) / pageSpan;
+            float p; // 0 = centered, +1 = next, -1 = prev
+            if (wrappingHigh) {
                 if (ps == maxScroll) {
-                    p = -edgeP - u * (1f - edgeP);
+                    p = -wrapFracHigh;
                 } else if (ps == minScroll) {
-                    p = 1f - u;
+                    p = 1f - wrapFracHigh;
                 } else {
-                    p = -2f;
+                    p = (ps - scrollX) / pageSpan;
+                }
+            } else if (wrappingLow) {
+                if (ps == minScroll) {
+                    p = wrapFracLow;
+                } else if (ps == maxScroll) {
+                    p = -1f + wrapFracLow;
+                } else {
+                    p = (ps - scrollX) / pageSpan;
                 }
             } else {
-                p = (ps - effectiveScrollX) / pageSpan;
+                p = (ps - scrollX) / pageSpan;
             }
 
             float absP = Math.abs(p);
@@ -458,21 +421,25 @@ public final class VerticalStackHook {
                 continue;
             }
 
-            // Off-screen pages -> completely hidden so they never bleed into view
-            if (absP >= 1.0f) {
-                child.setAlpha(0f);
-                child.setTranslationX(scrollX - ps);
-                child.setTranslationY(p > 0f ? h * 2f : -h * 2f);
-                child.setScaleX(1f);
-                child.setScaleY(1f);
-                child.setRotationX(0f);
-                child.setRotationY(0f);
-                child.setRotation(0f);
+            // Off-screen pages (do not hide prematurely at 1.0f during wrap-around)
+            if (absP > 1.02f) {
+                if (cfg.verticalMode) {
+                    child.setAlpha(0f);
+                    child.setTranslationX(scrollX - ps);
+                    child.setTranslationY(p > 0f ? h * 2f : -h * 2f);
+                    child.setScaleX(1f);
+                    child.setScaleY(1f);
+                    child.setRotationX(0f);
+                    child.setRotationY(0f);
+                    child.setRotation(0f);
+                } else {
+                    resetChild(child);
+                }
                 continue;
             }
 
-            // Exact horizontal cancellation: drawnX = (child.left - scrollX) + (scrollX - ps) = child.left - ps (exact resting X!)
-            float cancelX = scrollX - ps;
+            float clampedP = Math.max(-1f, Math.min(1f, p));
+            float clampedAbs = Math.min(1f, absP);
             float cw = child.getMeasuredWidth();
             float ch = child.getMeasuredHeight();
 
@@ -484,97 +451,195 @@ public final class VerticalStackHook {
             child.setRotationX(0f);
             child.setScaleX(1f);
             child.setScaleY(1f);
-            child.setTranslationX(cancelX);
-            child.setTranslationY(p * h);
             child.setAlpha(1f);
 
-            switch (cfg.style) {
-                case Settings.STYLE_IOS_STACK: {
-                    float scale = 1f - (0.11f * intensity * absP);
-                    child.setScaleX(Math.max(0.75f, scale));
-                    child.setScaleY(Math.max(0.75f, scale));
-                    child.setTranslationY(p * h * 0.95f);
-                    if (cfg.fade) {
-                        child.setAlpha(Math.max(0.15f, 1f - 0.55f * absP));
-                    }
-                    break;
-                }
-                case Settings.STYLE_BARREL_3D: {
-                    float angle = -p * 42f * intensity;
-                    child.setRotationX(Math.max(-75f, Math.min(75f, angle)));
-                    float scale = 1f - (0.14f * intensity * absP);
-                    child.setScaleX(Math.max(0.72f, scale));
-                    child.setScaleY(Math.max(0.72f, scale));
-                    child.setTranslationY(p * h * 0.88f);
-                    if (cfg.fade) {
-                        child.setAlpha(Math.max(0.1f, 1f - 0.65f * absP));
-                    }
-                    break;
-                }
-                case Settings.STYLE_DEPTH_DECK: {
-                    if (p <= 0f) {
-                        float scale = 1f - (0.16f * intensity * absP);
-                        child.setScaleX(Math.max(0.7f, scale));
-                        child.setScaleY(Math.max(0.7f, scale));
-                        child.setTranslationY(p * h * 0.25f);
+            if (cfg.verticalMode) {
+                // Exact horizontal cancellation: drawnX = (child.left - scrollX) + (scrollX - ps) = child.left - ps
+                float cancelX = scrollX - ps;
+                child.setTranslationX(cancelX);
+                child.setTranslationY(clampedP * h);
+
+                switch (cfg.style) {
+                    case Settings.STYLE_IOS_STACK: {
+                        float scale = 1f - (0.11f * intensity * clampedAbs);
+                        child.setScaleX(Math.max(0.75f, scale));
+                        child.setScaleY(Math.max(0.75f, scale));
+                        child.setTranslationY(clampedP * h * 0.95f);
                         if (cfg.fade) {
-                            child.setAlpha(Math.max(0.05f, 1f - 0.85f * absP));
+                            child.setAlpha(Math.max(0.15f, 1f - 0.55f * clampedAbs));
                         }
-                    } else {
-                        child.setTranslationY(p * h);
-                        child.setScaleX(1f);
-                        child.setScaleY(1f);
-                        child.setAlpha(1f);
+                        break;
                     }
-                    break;
-                }
-                case Settings.STYLE_CUBE_3D: {
-                    float angle = -p * 68f * intensity;
-                    child.setPivotY(p < 0f ? ch : 0f);
-                    child.setRotationX(Math.max(-88f, Math.min(88f, angle)));
-                    child.setTranslationY(p * h);
-                    if (cfg.fade) {
-                        child.setAlpha(Math.max(0.15f, 1f - 0.5f * absP));
+                    case Settings.STYLE_BARREL_3D: {
+                        float angle = -clampedP * 42f * intensity;
+                        child.setRotationX(Math.max(-75f, Math.min(75f, angle)));
+                        float scale = 1f - (0.14f * intensity * clampedAbs);
+                        child.setScaleX(Math.max(0.72f, scale));
+                        child.setScaleY(Math.max(0.72f, scale));
+                        child.setTranslationY(clampedP * h * 0.88f);
+                        if (cfg.fade) {
+                            child.setAlpha(Math.max(0.1f, 1f - 0.65f * clampedAbs));
+                        }
+                        break;
                     }
-                    break;
-                }
-                case Settings.STYLE_FLIP_3D: {
-                    float angle = -p * 180f;
-                    child.setTranslationY(0f);
-                    child.setRotationX(Math.max(-90f, Math.min(90f, angle)));
-                    float scale = 1f - (0.10f * absP);
-                    child.setScaleX(scale);
-                    child.setScaleY(scale);
-                    child.setAlpha(absP >= 0.5f ? 0f : 1f - absP * 0.5f);
-                    break;
-                }
-                case Settings.STYLE_ACCORDION: {
-                    child.setPivotY(p < 0f ? 0f : ch);
-                    float sy = Math.max(0.05f, 1f - absP * Math.min(1.1f, intensity));
-                    child.setScaleY(sy);
-                    child.setTranslationY(0f);
-                    if (cfg.fade) {
-                        child.setAlpha(Math.max(0.1f, 1f - 0.5f * absP));
+                    case Settings.STYLE_DEPTH_DECK: {
+                        if (clampedP <= 0f) {
+                            float ease = clampedAbs * clampedAbs * (3f - 2f * clampedAbs);
+                            float scale = 1f - (0.16f * intensity * ease);
+                            child.setScaleX(Math.max(0.7f, scale));
+                            child.setScaleY(Math.max(0.7f, scale));
+                            child.setTranslationY(clampedP * h * 0.25f);
+                            if (cfg.fade) {
+                                child.setAlpha(Math.max(0.30f, 1f - 0.70f * ease));
+                            }
+                        } else {
+                            child.setTranslationY(clampedP * h);
+                            child.setScaleX(1f);
+                            child.setScaleY(1f);
+                            child.setAlpha(1f);
+                        }
+                        break;
                     }
-                    break;
-                }
-                case Settings.STYLE_PARALLAX_ZOOM: {
-                    float scale = 1f - (0.24f * intensity * absP);
-                    child.setScaleX(Math.max(0.6f, scale));
-                    child.setScaleY(Math.max(0.6f, scale));
-                    child.setTranslationY(p * h * 0.78f);
-                    if (cfg.fade) {
-                        child.setAlpha(Math.max(0.05f, 1f - 0.8f * absP));
+                    case Settings.STYLE_CUBE_3D: {
+                        float angle = -clampedP * 68f * intensity;
+                        child.setPivotY(clampedP < 0f ? ch : 0f);
+                        child.setRotationX(Math.max(-88f, Math.min(88f, angle)));
+                        child.setTranslationY(clampedP * h);
+                        if (cfg.fade) {
+                            child.setAlpha(Math.max(0.15f, 1f - 0.5f * clampedAbs));
+                        }
+                        break;
                     }
-                    break;
-                }
-                case Settings.STYLE_CLEAN_SLIDE:
-                default: {
-                    child.setTranslationY(p * h);
-                    if (cfg.fade) {
-                        child.setAlpha(Math.max(0.35f, 1f - 0.35f * absP));
+                    case Settings.STYLE_FLIP_3D: {
+                        float angle = -clampedP * 180f;
+                        child.setTranslationY(0f);
+                        child.setRotationX(Math.max(-90f, Math.min(90f, angle)));
+                        float scale = 1f - (0.10f * clampedAbs);
+                        child.setScaleX(scale);
+                        child.setScaleY(scale);
+                        child.setAlpha(clampedAbs >= 0.5f ? 0f : 1f - clampedAbs * 0.5f);
+                        break;
                     }
-                    break;
+                    case Settings.STYLE_ACCORDION: {
+                        child.setPivotY(clampedP < 0f ? 0f : ch);
+                        float sy = Math.max(0.05f, 1f - clampedAbs * Math.min(1.1f, intensity));
+                        child.setScaleY(sy);
+                        child.setTranslationY(0f);
+                        if (cfg.fade) {
+                            child.setAlpha(Math.max(0.1f, 1f - 0.5f * clampedAbs));
+                        }
+                        break;
+                    }
+                    case Settings.STYLE_PARALLAX_ZOOM: {
+                        float scale = 1f - (0.24f * intensity * clampedAbs);
+                        child.setScaleX(Math.max(0.6f, scale));
+                        child.setScaleY(Math.max(0.6f, scale));
+                        child.setTranslationY(clampedP * h * 0.78f);
+                        if (cfg.fade) {
+                            child.setAlpha(Math.max(0.05f, 1f - 0.8f * clampedAbs));
+                        }
+                        break;
+                    }
+                    case Settings.STYLE_CLEAN_SLIDE:
+                    default: {
+                        child.setTranslationY(clampedP * h);
+                        if (cfg.fade) {
+                            child.setAlpha(Math.max(0.35f, 1f - 0.35f * clampedAbs));
+                        }
+                        break;
+                    }
+                }
+            } else {
+                // Horizontal mode: keep native horizontal scroll, apply all 8 animations horizontally
+                child.setTranslationX(0f);
+                child.setTranslationY(0f);
+
+                switch (cfg.style) {
+                    case Settings.STYLE_IOS_STACK: {
+                        float scale = 1f - (0.11f * intensity * clampedAbs);
+                        child.setScaleX(Math.max(0.75f, scale));
+                        child.setScaleY(Math.max(0.75f, scale));
+                        child.setTranslationX(-clampedP * w * 0.05f);
+                        if (cfg.fade) {
+                            child.setAlpha(Math.max(0.15f, 1f - 0.55f * clampedAbs));
+                        }
+                        break;
+                    }
+                    case Settings.STYLE_BARREL_3D: {
+                        float angle = clampedP * 42f * intensity;
+                        child.setRotationY(Math.max(-75f, Math.min(75f, angle)));
+                        float scale = 1f - (0.14f * intensity * clampedAbs);
+                        child.setScaleX(Math.max(0.72f, scale));
+                        child.setScaleY(Math.max(0.72f, scale));
+                        child.setTranslationX(-clampedP * w * 0.12f);
+                        if (cfg.fade) {
+                            child.setAlpha(Math.max(0.1f, 1f - 0.65f * clampedAbs));
+                        }
+                        break;
+                    }
+                    case Settings.STYLE_DEPTH_DECK: {
+                        if (clampedP <= 0f) {
+                            float ease = clampedAbs * clampedAbs * (3f - 2f * clampedAbs);
+                            float scale = 1f - (0.16f * intensity * ease);
+                            child.setScaleX(Math.max(0.7f, scale));
+                            child.setScaleY(Math.max(0.7f, scale));
+                            child.setTranslationX(-clampedP * pageSpan * 0.75f);
+                            if (cfg.fade) {
+                                child.setAlpha(Math.max(0.30f, 1f - 0.70f * ease));
+                            }
+                        } else {
+                            child.setTranslationX(0f);
+                            child.setScaleX(1f);
+                            child.setScaleY(1f);
+                            child.setAlpha(1f);
+                        }
+                        break;
+                    }
+                    case Settings.STYLE_CUBE_3D: {
+                        float angle = clampedP * 68f * intensity;
+                        child.setPivotX(clampedP < 0f ? cw : 0f);
+                        child.setRotationY(Math.max(-88f, Math.min(88f, angle)));
+                        if (cfg.fade) {
+                            child.setAlpha(Math.max(0.15f, 1f - 0.5f * clampedAbs));
+                        }
+                        break;
+                    }
+                    case Settings.STYLE_FLIP_3D: {
+                        float angle = clampedP * 180f;
+                        child.setTranslationX(-clampedP * pageSpan);
+                        child.setRotationY(Math.max(-90f, Math.min(90f, angle)));
+                        float scale = 1f - (0.10f * clampedAbs);
+                        child.setScaleX(scale);
+                        child.setScaleY(scale);
+                        child.setAlpha(clampedAbs >= 0.5f ? 0f : 1f - clampedAbs * 0.5f);
+                        break;
+                    }
+                    case Settings.STYLE_ACCORDION: {
+                        child.setPivotX(clampedP < 0f ? cw : 0f);
+                        float sx = Math.max(0.05f, 1f - clampedAbs * Math.min(1.1f, intensity));
+                        child.setScaleX(sx);
+                        if (cfg.fade) {
+                            child.setAlpha(Math.max(0.1f, 1f - 0.5f * clampedAbs));
+                        }
+                        break;
+                    }
+                    case Settings.STYLE_PARALLAX_ZOOM: {
+                        float scale = 1f - (0.24f * intensity * clampedAbs);
+                        child.setScaleX(Math.max(0.6f, scale));
+                        child.setScaleY(Math.max(0.6f, scale));
+                        child.setTranslationX(-clampedP * w * 0.22f);
+                        if (cfg.fade) {
+                            child.setAlpha(Math.max(0.05f, 1f - 0.8f * clampedAbs));
+                        }
+                        break;
+                    }
+                    case Settings.STYLE_CLEAN_SLIDE:
+                    default: {
+                        if (cfg.fade) {
+                            child.setAlpha(Math.max(0.35f, 1f - 0.35f * clampedAbs));
+                        }
+                        break;
+                    }
                 }
             }
         }
@@ -607,12 +672,14 @@ public final class VerticalStackHook {
             if (child == null) continue;
             String name = child.getClass().getSimpleName();
             if (name.contains("PageIndicator")) {
-                if (cfg.enabled && cfg.verticalIndicator) {
+                if (cfg.enabled && cfg.verticalMode && cfg.verticalIndicator) {
+                    container.setClipChildren(false);
+                    container.setClipToPadding(false);
                     float density = container.getResources().getDisplayMetrics().density;
                     child.setPivotX(child.getMeasuredWidth() * 0.5f);
                     child.setPivotY(child.getMeasuredHeight() * 0.5f);
                     child.setRotation(90f);
-                    float targetCenterX = cw - (10f * density);
+                    float targetCenterX = cw - (2f * density);
                     float targetCenterY = ch * 0.5f;
                     float curCenterX = child.getLeft() + child.getMeasuredWidth() * 0.5f;
                     float curCenterY = child.getTop() + child.getMeasuredHeight() * 0.5f;

@@ -52,11 +52,6 @@
             android:exported="true" />
 
         <provider
-            android:name="dev.flexy.volumeflow.SettingsProvider"
-            android:authorities="dev.flexy.fluidlock.volumeflow.settings"
-            android:exported="true" />
-
-        <provider
             android:name="dev.flexy.screenfx.SettingsProvider"
             android:authorities="dev.flexy.fluidlock.screenfx.settings"
             android:exported="true" />
@@ -69,11 +64,6 @@
         <provider
             android:name="dev.flexy.backflow.SettingsProvider"
             android:authorities="dev.flexy.fluidlock.backflow.settings"
-            android:exported="true" />
-
-        <provider
-            android:name="dev.flexy.folderflow.SettingsProvider"
-            android:authorities="dev.flexy.fluidlock.folderflow.settings"
             android:exported="true" />
 
         <provider
@@ -114,6 +104,11 @@
         </activity>
 
         <activity
+            android:name=".BetaHubActivity"
+            android:exported="false"
+            android:label="Labo Bêta" />
+
+        <activity
             android:name="dev.flexy.fluidmotion.SettingsActivity"
             android:exported="false"
             android:label="Fluid Motion" />
@@ -144,11 +139,6 @@
             android:label="ChargeFlow" />
 
         <activity
-            android:name="dev.flexy.volumeflow.SettingsActivity"
-            android:exported="false"
-            android:label="VolumeFlow" />
-
-        <activity
             android:name="dev.flexy.screenfx.SettingsActivity"
             android:exported="false"
             android:label="ScreenFX" />
@@ -162,11 +152,6 @@
             android:name="dev.flexy.backflow.SettingsActivity"
             android:exported="false"
             android:label="BackFlow" />
-
-        <activity
-            android:name="dev.flexy.folderflow.SettingsActivity"
-            android:exported="false"
-            android:label="FolderFlow" />
 
         <activity
             android:name="dev.flexy.hapticflow.SettingsActivity"

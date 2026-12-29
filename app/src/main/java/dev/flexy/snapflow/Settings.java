@@ -21,19 +21,19 @@ public final class Settings {
     public static final int STYLE_LIQUID_RIPPLE = 4;
 
     public static final String[] STYLE_NAMES = new String[] {
-            "Apple Intelligence Glow",
-            "Obturateur Cinéma",
-            "Flash Polaroid",
-            "Bordure Néon Pulse",
-            "Onde Liquide"
+            "iOS Flash & Rebond",
+            "Obturateur Leica",
+            "Cadre Éditorial",
+            "Nothing Minimal",
+            "One UI Soie"
     };
 
     public static final String[] STYLE_DESCS = new String[] {
-            "Bordure lumineuse arc-en-ciel rotative épousant les coins arrondis de l'écran",
-            "Volets d'obturateur cinéma rapides avec éclat lumineux de déclenchement",
-            "Flash photographique blanc-or chaleureux avec cadre Polaroid instantané",
-            "Double bordure néon cyber cyan-magenta pulsante avec viseurs d'angle",
-            "Onde de choc liquide translucide se propageant du centre vers les bords"
+            "Flash blanc photographique (110 ms) suivi d'un fin cadre blanc à rebond élastique",
+            "Clignement optique noir ultra-rapide (90 ms) avec réticule argenté au centre",
+            "Cadre galerie blanc mat épuré qui se pose doucement puis s'efface",
+            "Repères de cadrage blancs monochromes aux angles et pulsation dot-matrix",
+            "Halo blanc givré ultra-discret pulsant une seule fois le long des bords"
     };
 
     public boolean enabled = true;

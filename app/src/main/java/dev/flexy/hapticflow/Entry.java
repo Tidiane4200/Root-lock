@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.os.Build;
 import android.os.SystemClock;
+import android.view.KeyEvent;
 import android.view.View;
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
@@ -19,8 +20,6 @@ public final class Entry implements IXposedHookLoadPackage {
     private static final String LAUNCHER = "com.sec.android.app.launcher";
     private static final String SYSTEMUI = "com.android.systemui";
     private static final String ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION";
-    private static final String EXTRA_VOLUME_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE";
-    private static final String EXTRA_PREV_VOLUME_VALUE = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE";
 
     private static final String CLS_FAST_RV =
             "com.honeyspace.ui.common.FastRecyclerView";
@@ -28,10 +27,19 @@ public final class Entry implements IXposedHookLoadPackage {
             "com.honeyspace.ui.honeypots.workspace.presentation.WorkspaceFastRecyclerView";
     private static final String CLS_APPLIST_RV =
             "com.honeyspace.ui.honeypots.applist.presentation.ApplistFastRecyclerView";
+    private static final String CLS_SAMSUNG_VOLUME_DIALOG =
+            "com.android.systemui.volume.SamsungVolumeDialogImpl";
+    private static final String CLS_VOLUME_DIALOG =
+            "com.android.systemui.volume.VolumeDialogImpl";
+    private static final String CLS_VOLUME_PANEL_WINDOW =
+            "com.android.systemui.volume.view.standard.VolumePanelWindow";
 
     private static volatile boolean launcherHooked = false;
     private static volatile boolean systemUiRegistered = false;
+    private static volatile boolean volumePanelHooked = false;
+    private static volatile Context systemUiCtx = null;
     private static final WeakHashMap<View, Long> lastFolderHapticMs = new WeakHashMap<>();
+    private static final WeakHashMap<View, Long> lastDrawerHapticMs = new WeakHashMap<>();
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
@@ -40,7 +48,7 @@ public final class Entry implements IXposedHookLoadPackage {
             installLauncherHooks(lpparam.classLoader);
         } else if (SYSTEMUI.equals(lpparam.packageName)) {
             if (lpparam.processName != null && !SYSTEMUI.equals(lpparam.processName)) return;
-            installSystemUiHook();
+            installSystemUiHook(lpparam.classLoader);
         }
     }
 
@@ -96,8 +104,11 @@ public final class Entry implements IXposedHookLoadPackage {
                     protected void afterHookedMethod(MethodHookParam param) {
                         try {
                             View v = (View) param.thisObject;
-                            if (v != null && v.getVisibility() == View.VISIBLE && isOpenFolderView(v)) {
+                            if (v == null || v.getVisibility() != View.VISIBLE) return;
+                            if (isOpenFolderView(v)) {
                                 triggerFolderHaptic(v);
+                            } else if (isAppDrawerView(v)) {
+                                triggerAppDrawerHaptic(v);
                             }
                         } catch (Throwable ignored) {
                         }
@@ -111,8 +122,12 @@ public final class Entry implements IXposedHookLoadPackage {
                             View v = (View) param.thisObject;
                             if (v == null) return;
                             int newVis = (Integer) param.args[0];
-                            if (newVis == View.VISIBLE && v.getVisibility() != View.VISIBLE && isOpenFolderView(v)) {
-                                param.setObjectExtra("hf_folder", Boolean.TRUE);
+                            if (newVis == View.VISIBLE && v.getVisibility() != View.VISIBLE) {
+                                if (isOpenFolderView(v)) {
+                                    param.setObjectExtra("hf_folder", Boolean.TRUE);
+                                } else if (isAppDrawerView(v)) {
+                                    param.setObjectExtra("hf_drawer", Boolean.TRUE);
+                                }
                             }
                         } catch (Throwable ignored) {
                         }
@@ -121,10 +136,12 @@ public final class Entry implements IXposedHookLoadPackage {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
                         try {
-                            if (!Boolean.TRUE.equals(param.getObjectExtra("hf_folder"))) return;
                             View v = (View) param.thisObject;
-                            if (v != null && v.getVisibility() == View.VISIBLE) {
+                            if (v == null || v.getVisibility() != View.VISIBLE) return;
+                            if (Boolean.TRUE.equals(param.getObjectExtra("hf_folder"))) {
                                 triggerFolderHaptic(v);
+                            } else if (Boolean.TRUE.equals(param.getObjectExtra("hf_drawer"))) {
+                                triggerAppDrawerHaptic(v);
                             }
                         } catch (Throwable ignored) {
                         }
@@ -158,6 +175,11 @@ public final class Entry implements IXposedHookLoadPackage {
         return name.contains("OpenFolder") || name.contains("FolderContainer");
     }
 
+    private static boolean isAppDrawerView(View v) {
+        String name = v.getClass().getName();
+        return name.contains("ApplistContainer") || name.endsWith(".ApplistFastRecyclerView");
+    }
+
     private static void triggerFolderHaptic(View v) {
         try {
             Settings cfg = RemoteSettings.get(v.getContext());
@@ -174,7 +196,24 @@ public final class Entry implements IXposedHookLoadPackage {
         }
     }
 
-    private static void installSystemUiHook() {
+    private static void triggerAppDrawerHaptic(View v) {
+        try {
+            Settings cfg = RemoteSettings.get(v.getContext());
+            if (!cfg.enabled || !cfg.onAppDrawer) return;
+
+            long now = SystemClock.uptimeMillis();
+            synchronized (lastDrawerHapticMs) {
+                Long prev = lastDrawerHapticMs.get(v);
+                if (prev != null && now - prev < 260L) return;
+                lastDrawerHapticMs.put(v, now);
+            }
+            HapticUtil.pulse(v.getContext(), cfg.strength);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void installSystemUiHook(ClassLoader cl) {
+        hookVolumePanelClasses(cl);
         try {
             XposedHelpers.findAndHookMethod(Application.class, "onCreate", new XC_MethodHook() {
                 @Override
@@ -182,7 +221,9 @@ public final class Entry implements IXposedHookLoadPackage {
                     try {
                         Application app = (Application) param.thisObject;
                         if (app != null && SYSTEMUI.equals(app.getPackageName())) {
+                            systemUiCtx = app.getApplicationContext();
                             registerSystemReceivers(app);
+                            hookVolumePanelClasses(app.getClassLoader());
                         }
                     } catch (Throwable t) {
                         XposedBridge.log("HapticFlow: SystemUI onCreate err: " + t);
@@ -194,9 +235,87 @@ public final class Entry implements IXposedHookLoadPackage {
         }
     }
 
+    private static void triggerVolumeHaptic(Context ctx) {
+        Context c = ctx != null ? ctx : systemUiCtx;
+        if (c == null) return;
+        try {
+            Settings cfg = RemoteSettings.get(c);
+            if (!cfg.enabled || !cfg.onVolumeStep) return;
+            HapticUtil.pulse(c, cfg.strength);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static synchronized void hookVolumePanelClasses(ClassLoader cl) {
+        if (volumePanelHooked || cl == null) return;
+        boolean hookedAny = false;
+        try {
+            Class<?> samVolCls = XposedHelpers.findClassIfExists(CLS_SAMSUNG_VOLUME_DIALOG, cl);
+            if (samVolCls == null) {
+                samVolCls = XposedHelpers.findClassIfExists(CLS_VOLUME_DIALOG, cl);
+            }
+            if (samVolCls != null) {
+                XC_MethodHook showHook = new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        try {
+                            triggerVolumeHaptic(systemUiCtx);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                };
+                for (String m : new String[]{"show", "showH", "onShowRequested"}) {
+                    try {
+                        if (!XposedBridge.hookAllMethods(samVolCls, m, showHook).isEmpty()) {
+                            hookedAny = true;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        try {
+            Class<?> panelWinCls = XposedHelpers.findClassIfExists(CLS_VOLUME_PANEL_WINDOW, cl);
+            if (panelWinCls != null) {
+                XC_MethodHook keyHook = new XC_MethodHook() {
+                    @Override
+                    protected void beforeHookedMethod(MethodHookParam param) {
+                        try {
+                            if (param.args != null && param.args.length > 0 && param.args[0] instanceof KeyEvent) {
+                                KeyEvent ke = (KeyEvent) param.args[0];
+                                if (ke.getAction() == KeyEvent.ACTION_DOWN) {
+                                    int code = ke.getKeyCode();
+                                    if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                                        triggerVolumeHaptic(systemUiCtx);
+                                    }
+                                }
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                };
+                try {
+                    if (!XposedBridge.hookAllMethods(panelWinCls, "dispatchKeyEvent", keyHook).isEmpty()) {
+                        hookedAny = true;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        if (hookedAny) {
+            volumePanelHooked = true;
+            XposedBridge.log("HapticFlow: hooked Samsung volume dialog/panel");
+        }
+    }
+
     private static synchronized void registerSystemReceivers(final Context ctx) {
         if (systemUiRegistered || ctx == null) return;
         systemUiRegistered = true;
+        systemUiCtx = ctx.getApplicationContext();
         try {
             IntentFilter filter = new IntentFilter();
             filter.addAction(ACTION_VOLUME_CHANGED);
@@ -214,11 +333,9 @@ public final class Entry implements IXposedHookLoadPackage {
                         if (!cfg.enabled) return;
 
                         if (ACTION_VOLUME_CHANGED.equals(action)) {
-                            if (!cfg.onVolumeStep) return;
-                            int cur = intent.getIntExtra(EXTRA_VOLUME_VALUE, -1);
-                            int prev = intent.getIntExtra(EXTRA_PREV_VOLUME_VALUE, -2);
-                            if (cur >= 0 && cur == prev) return;
-                            HapticUtil.pulse(c, cfg.strength);
+                            if (cfg.onVolumeStep) {
+                                HapticUtil.pulse(c, cfg.strength);
+                            }
                         } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
                             if (cfg.onUnlock) {
                                 HapticUtil.pulse(c, cfg.strength);

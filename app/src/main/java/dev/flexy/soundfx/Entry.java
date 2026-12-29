@@ -203,14 +203,17 @@ public final class Entry implements IXposedHookLoadPackage {
             if (Intent.ACTION_SCREEN_OFF.equals(action)) {
                 if (cfg.onLock) {
                     SoundSynth.play(app, cfg.pack, SoundSynth.EVENT_LOCK, cfg.volume, cfg.respectSilent);
+                    XposedBridge.log("SoundFX: played event=" + SoundSynth.EVENT_LOCK + " pack=" + cfg.pack);
                 }
             } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
                 if (cfg.onUnlock) {
                     SoundSynth.play(app, cfg.pack, SoundSynth.EVENT_UNLOCK, cfg.volume, cfg.respectSilent);
+                    XposedBridge.log("SoundFX: played event=" + SoundSynth.EVENT_UNLOCK + " pack=" + cfg.pack);
                 }
             } else if (Intent.ACTION_POWER_CONNECTED.equals(action)) {
                 if (cfg.onCharge) {
                     SoundSynth.play(app, cfg.pack, SoundSynth.EVENT_CHARGE, cfg.volume, cfg.respectSilent);
+                    XposedBridge.log("SoundFX: played event=" + SoundSynth.EVENT_CHARGE + " pack=" + cfg.pack);
                 }
             }
         } catch (Throwable t) {
@@ -229,6 +232,7 @@ public final class Entry implements IXposedHookLoadPackage {
                 Settings cfg = RemoteSettings.get(app);
                 if (cfg == null || !cfg.enabled || !cfg.onScreenshot) return;
                 SoundSynth.play(app, cfg.pack, SoundSynth.EVENT_SCREENSHOT, cfg.volume, cfg.respectSilent);
+                XposedBridge.log("SoundFX: played event=" + SoundSynth.EVENT_SCREENSHOT + " pack=" + cfg.pack);
             } catch (Throwable t) {
                 XposedBridge.log("SoundFX: shot trigger err: " + t);
             }
@@ -297,6 +301,7 @@ public final class Entry implements IXposedHookLoadPackage {
                     lastScreenshotMs = checkNow;
                 }
                 SoundSynth.play(app, cfg.pack, SoundSynth.EVENT_SCREENSHOT, cfg.volume, cfg.respectSilent);
+                XposedBridge.log("SoundFX: played event=" + SoundSynth.EVENT_SCREENSHOT + " pack=" + cfg.pack);
             }
         } catch (Throwable ignored) {
         } finally {

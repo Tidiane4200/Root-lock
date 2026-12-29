@@ -39,11 +39,6 @@ public final class UnifiedEntry implements IXposedHookLoadPackage {
             XposedBridge.log("FluidLock[ChargeFlow]: " + t);
         }
         try {
-            new dev.flexy.volumeflow.Entry().handleLoadPackage(lpparam);
-        } catch (Throwable t) {
-            XposedBridge.log("FluidLock[VolumeFlow]: " + t);
-        }
-        try {
             new dev.flexy.screenfx.Entry().handleLoadPackage(lpparam);
         } catch (Throwable t) {
             XposedBridge.log("FluidLock[ScreenFX]: " + t);
@@ -57,11 +52,6 @@ public final class UnifiedEntry implements IXposedHookLoadPackage {
             new dev.flexy.backflow.Entry().handleLoadPackage(lpparam);
         } catch (Throwable t) {
             XposedBridge.log("FluidLock[BackFlow]: " + t);
-        }
-        try {
-            new dev.flexy.folderflow.Entry().handleLoadPackage(lpparam);
-        } catch (Throwable t) {
-            XposedBridge.log("FluidLock[FolderFlow]: " + t);
         }
         try {
             new dev.flexy.hapticflow.Entry().handleLoadPackage(lpparam);

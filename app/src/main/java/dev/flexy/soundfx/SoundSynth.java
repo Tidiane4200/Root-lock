@@ -120,7 +120,7 @@ public final class SoundSynth {
         AudioTrack track = null;
         try {
             AudioAttributes attrs = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build();
             AudioFormat format = new AudioFormat.Builder()
@@ -190,12 +190,18 @@ public final class SoundSynth {
             buf[idx] *= s * s;
         }
 
-        // Perceptual loudness curve + warm tanh soft limiter
-        double vol = Math.pow(volumePercent / 100.0, 1.42);
+        // Clean audible gain with 0.85 headroom and gentle tanh soft limiter
+        double peak = 0.0;
+        for (int i = 0; i < n; i++) {
+            double a = Math.abs(buf[i]);
+            if (a > peak) peak = a;
+        }
+        double normGain = (peak > 0.001) ? Math.min(2.2, 0.92 / peak) : 1.0;
+        double vol = (volumePercent / 100.0) * 0.85;
         short[] out = new short[n];
         for (int i = 0; i < n; i++) {
-            double s = Math.tanh(buf[i] * 1.12) * vol;
-            int val = (int) Math.round(s * 30400.0);
+            double s = Math.tanh(buf[i] * normGain * 1.15) * vol;
+            int val = (int) Math.round(s * 32767.0);
             if (val > Short.MAX_VALUE) val = Short.MAX_VALUE;
             else if (val < Short.MIN_VALUE) val = Short.MIN_VALUE;
             out[i] = (short) val;

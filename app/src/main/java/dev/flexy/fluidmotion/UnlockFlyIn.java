@@ -71,7 +71,7 @@ final class UnlockFlyIn implements Choreographer.FrameCallback {
     private UnlockFlyIn() {
     }
 
-    static void install(ClassLoader cl) {
+    static boolean install(ClassLoader cl) {
         try {
             Class<?> cell = Refl.findClass(CELL_LAYOUT, cl);
             INSTANCE.cellLayout = cell;
@@ -88,8 +88,10 @@ final class UnlockFlyIn implements Choreographer.FrameCallback {
                 }
             }));
             XLog.i("unlock hooks: stub ctors=" + n + " cellLayout=" + (cell != null));
+            return n > 0;
         } catch (Throwable t) {
             XLog.e("unlock install failed", t);
+            return false;
         }
     }
 

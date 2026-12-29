@@ -30,42 +30,42 @@ public final class Settings {
     public static final int PAIR_SONAR = 9;
 
     public static final String[] PAIR_NAMES = new String[] {
-            "Apple MagSafe & Pilule",
-            "HyperOS Surge & Orbite",
-            "ColorOS SuperVOOC Liquide",
-            "Neon Cyber Pulse",
-            "Galaxy Aurora",
-            "Plasma Vortex",
-            "Pixel Minimal Ring",
+            "Apple MagSafe",
+            "HyperOS Capsule",
+            "ColorOS / OxygenOS",
+            "Nothing OS",
+            "One UI Minimal",
+            "Monochrome OLED",
+            "Google Pixel",
             "Liquid Glass",
-            "Warp Speed Starfield",
-            "Sonar Ripple"
+            "Amber Warm",
+            "Minimal Line"
     };
 
     public static final String[] WIRED_DESCS = new String[] {
-            "Pilule lumineuse jaillissant du port USB-C avec onde",
-            "Flux de particules montantes vers une turbine centrale",
-            "Vague liquide fluorescente + bulles depuis le bas",
-            "Éclair néon grimpant vers un hexagone lumineux",
-            "Rideau d'aurore boréale s'élevant du port USB-C",
-            "Arcs électriques plasma + étincelles montantes",
-            "Pilule Material Expressive épurée avec rebond",
-            "Goutte de verre translucide montant du bas",
-            "Faisceaux hyperespace fusant verticalement",
-            "Double arc sonar montant depuis le port USB-C"
+            "Pilule USB-C épurée avec éclair vert MagSafe (#30D158) et pourcentage net",
+            "Capsule givrée minimaliste s'élevant proprement depuis le bas",
+            "Arc émeraude précis au-dessus du port USB-C avec lecture en watts",
+            "Barre batterie dot-matrix monochrome et pourcentage typographique net",
+            "Barre lumineuse USB-C douce et indicateur de charge One UI épuré",
+            "Noir pur OLED et filet blanc architectural ultra-fin (économe)",
+            "Pilule Material You à surface tonale subtile et barre de progression",
+            "Capsule en verre dépoli monochrome à liseré spéculaire blanc",
+            "Pilule tungstène ambrée chaleureuse et minimaliste près du port",
+            "Ligne de progression ultra-fine unique au-dessus du port USB-C"
     };
 
     public static final String[] WIRELESS_DESCS = new String[] {
-            "Anneau circulaire MagSafe lumineux au centre",
-            "Double anneau orbital avec particules en spirale",
-            "Sphère liquide pulsante au centre de la bobine",
-            "Radar cybernétique néon à anneaux rotatifs",
-            "Halo aurore circulaire multicolore au centre",
-            "Vortex plasma rotatif en 3 bras lumineux",
-            "Anneau circulaire minimaliste pur ultra-net",
-            "Disque de verre dépoli avec ondes de réfraction",
-            "Rayons hyperespace convergeant vers la bobine",
-            "Ondes sonar concentriques depuis le centre"
+            "Anneau MagSafe vert précis (#30D158) centré avec éclair et pourcentage iOS",
+            "Capsule givrée minimaliste centrée sur la bobine avec anneau discret",
+            "Arc émeraude minimaliste centré avec affichage précis de la puissance",
+            "Anneau dot-matrix monochrome centré et compteur pixel épuré",
+            "Anneau fin One UI centré avec pulsation douce et typographie nette",
+            "Anneau blanc architectural ultra-fin sur fond noir pur OLED",
+            "Pilule Material You centrée avec anneau de progression tonal",
+            "Disque en verre dépoli monochrome avec fin reflet spéculaire blanc",
+            "Anneau et pilule tungstène ambrés centrés sur la bobine",
+            "Filet horizontal de progression ultra-fin centré avec pourcentage net"
     };
 
     public static final String[] COLOR_NAMES = new String[] {

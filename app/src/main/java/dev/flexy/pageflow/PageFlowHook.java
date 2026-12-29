@@ -188,12 +188,13 @@ public final class PageFlowHook {
                 }
                 case Settings.STYLE_DEPTH_STACK: {
                     if (clampedP <= 0f) {
-                        float scale = 1f - (0.22f * intensity * clampedAbs);
-                        child.setScaleX(Math.max(0.65f, scale));
-                        child.setScaleY(Math.max(0.65f, scale));
+                        float ease = clampedAbs * clampedAbs * (3f - 2f * clampedAbs);
+                        float scale = 1f - (0.14f * intensity * ease);
+                        child.setScaleX(Math.max(0.72f, scale));
+                        child.setScaleY(Math.max(0.72f, scale));
                         child.setTranslationX(-clampedP * pageSpan * 0.72f);
                         if (cfg.fade) {
-                            child.setAlpha(Math.max(0.05f, 1f - 0.85f * clampedAbs));
+                            child.setAlpha(Math.max(0.35f, 1f - 0.65f * ease));
                         }
                     } else {
                         child.setTranslationX(0f);

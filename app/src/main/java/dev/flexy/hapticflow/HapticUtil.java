@@ -1,14 +1,16 @@
 package dev.flexy.hapticflow;
 
 import android.content.Context;
+import android.media.AudioAttributes;
 import android.os.Build;
 import android.os.SystemClock;
+import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
 
 public final class HapticUtil {
-    private static final long DEBOUNCE_MS = 45L;
+    private static final long DEBOUNCE_MS = 35L;
     private static volatile long lastPulseMs = 0L;
 
     public static void pulse(Context ctx, int strength) {
@@ -27,30 +29,51 @@ public final class HapticUtil {
 
             int s = Math.max(Settings.STRENGTH_LIGHT, Math.min(Settings.STRENGTH_HEAVY, strength));
 
-            if (Build.VERSION.SDK_INT >= 29) {
-                try {
-                    int effectId;
-                    if (s == Settings.STRENGTH_LIGHT) {
-                        effectId = VibrationEffect.EFFECT_TICK;
-                    } else if (s == Settings.STRENGTH_HEAVY) {
-                        effectId = VibrationEffect.EFFECT_HEAVY_CLICK;
-                    } else {
-                        effectId = VibrationEffect.EFFECT_CLICK;
+            if (Build.VERSION.SDK_INT >= 26) {
+                VibrationEffect effect;
+                if (s == Settings.STRENGTH_LIGHT) {
+                    effect = VibrationEffect.createOneShot(14L, 130);
+                } else if (s == Settings.STRENGTH_HEAVY) {
+                    effect = VibrationEffect.createWaveform(
+                            new long[]{0L, 22L, 10L, 10L},
+                            new int[]{0, 255, 0, 150},
+                            -1
+                    );
+                } else {
+                    effect = VibrationEffect.createWaveform(
+                            new long[]{0L, 16L, 12L, 8L},
+                            new int[]{0, 215, 0, 115},
+                            -1
+                    );
+                }
+
+                if (Build.VERSION.SDK_INT >= 33) {
+                    try {
+                        VibrationAttributes attrs = new VibrationAttributes.Builder()
+                                .setUsage(VibrationAttributes.USAGE_TOUCH)
+                                .build();
+                        vibrator.vibrate(effect, attrs);
+                        return;
+                    } catch (Throwable ignored) {
                     }
-                    vibrator.vibrate(VibrationEffect.createPredefined(effectId));
+                }
+
+                try {
+                    AudioAttributes audioAttrs = new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build();
+                    vibrator.vibrate(effect, audioAttrs);
                     return;
                 } catch (Throwable ignored) {
                 }
+
+                vibrator.vibrate(effect);
+                return;
             }
 
-            long durationMs = (s == Settings.STRENGTH_LIGHT) ? 8L : (s == Settings.STRENGTH_HEAVY ? 22L : 14L);
-            int amp = (s == Settings.STRENGTH_LIGHT) ? 90 : (s == Settings.STRENGTH_HEAVY ? 235 : 165);
-
-            if (Build.VERSION.SDK_INT >= 26) {
-                vibrator.vibrate(VibrationEffect.createOneShot(durationMs, amp));
-            } else {
-                vibrator.vibrate(durationMs);
-            }
+            long durationMs = (s == Settings.STRENGTH_LIGHT) ? 14L : (s == Settings.STRENGTH_HEAVY ? 26L : 18L);
+            vibrator.vibrate(durationMs);
         } catch (Throwable ignored) {
         }
     }

@@ -31,31 +31,16 @@ public final class HubActivity extends Activity {
 
     private Switch swPageFlow;
     private Switch swVerticalStack;
-    private Switch swTaskFlow;
-    private Switch swFolderFlow;
-    private Switch swAppLaunchFx;
-    private Switch swChargeFlow;
-    private Switch swVolumeFlow;
-    private Switch swScreenFx;
-    private Switch swBackFlow;
     private Switch swSnapFlow;
     private Switch swHapticFlow;
-    private Switch swSoundFx;
     private Switch swPowerMenu;
 
     private TextView subPageFlow;
     private TextView subVerticalStack;
-    private TextView subTaskFlow;
-    private TextView subFolderFlow;
-    private TextView subAppLaunchFx;
-    private TextView subChargeFlow;
-    private TextView subVolumeFlow;
-    private TextView subScreenFx;
-    private TextView subBackFlow;
     private TextView subSnapFlow;
     private TextView subHapticFlow;
-    private TextView subSoundFx;
     private TextView subPowerMenu;
+    private TextView subBetaLab;
 
     private TextView[] presetChips;
     private String activeSuitePreset = "";
@@ -69,10 +54,8 @@ public final class HubActivity extends Activity {
         final int pageFlowStyle;
         final int verticalStackStyle;
         final int taskFlowStyle;
-        final int folderFlowStyle;
         final int chargeWiredStyle;
         final int chargeWirelessStyle;
-        final int volumeStyle;
         final int screenFxStyle;
         final int backFlowStyle;
         final int backFlowColor;
@@ -81,10 +64,8 @@ public final class HubActivity extends Activity {
 
         SuitePreset(String id, String label, String accentHex,
                     String fluidMotionId, int pageFlowStyle, int verticalStackStyle,
-                    int taskFlowStyle, int folderFlowStyle,
-                    int chargeWiredStyle, int chargeWirelessStyle,
-                    int volumeStyle, int screenFxStyle,
-                    int backFlowStyle, int backFlowColor,
+                    int taskFlowStyle, int chargeWiredStyle, int chargeWirelessStyle,
+                    int screenFxStyle, int backFlowStyle, int backFlowColor,
                     int snapFlowStyle, int hapticStrength) {
             this.id = id;
             this.label = label;
@@ -93,10 +74,8 @@ public final class HubActivity extends Activity {
             this.pageFlowStyle = pageFlowStyle;
             this.verticalStackStyle = verticalStackStyle;
             this.taskFlowStyle = taskFlowStyle;
-            this.folderFlowStyle = folderFlowStyle;
             this.chargeWiredStyle = chargeWiredStyle;
             this.chargeWirelessStyle = chargeWirelessStyle;
-            this.volumeStyle = volumeStyle;
             this.screenFxStyle = screenFxStyle;
             this.backFlowStyle = backFlowStyle;
             this.backFlowColor = backFlowColor;
@@ -112,10 +91,8 @@ public final class HubActivity extends Activity {
                     dev.flexy.pageflow.Settings.STYLE_DEPTH_STACK,
                     dev.flexy.verticalstack.Settings.STYLE_IOS_STACK,
                     dev.flexy.taskflow.Settings.STYLE_ZOOM_FOCUS,
-                    dev.flexy.folderflow.Settings.STYLE_LIQUID_POP,
                     dev.flexy.chargeflow.Settings.PAIR_LIQUID_GLASS,
                     dev.flexy.chargeflow.Settings.PAIR_MAGSAFE,
-                    dev.flexy.volumeflow.Settings.STYLE_LIQUID_GLASS,
                     dev.flexy.screenfx.Settings.STYLE_RADIAL_HALO,
                     dev.flexy.backflow.Settings.STYLE_IOS_CHEVRON, 5,
                     dev.flexy.snapflow.Settings.STYLE_APPLE_GLOW,
@@ -127,10 +104,8 @@ public final class HubActivity extends Activity {
                     dev.flexy.pageflow.Settings.STYLE_CUBE_OUT,
                     dev.flexy.verticalstack.Settings.STYLE_BARREL_3D,
                     dev.flexy.taskflow.Settings.STYLE_COVERFLOW,
-                    dev.flexy.folderflow.Settings.STYLE_CASCADE_WAVE,
                     dev.flexy.chargeflow.Settings.PAIR_HYPEROS,
                     dev.flexy.chargeflow.Settings.PAIR_HYPEROS,
-                    dev.flexy.volumeflow.Settings.STYLE_HYPEROS_PILL,
                     dev.flexy.screenfx.Settings.STYLE_AURORA_FLASH,
                     dev.flexy.backflow.Settings.STYLE_LIQUID_GLASS, 1,
                     dev.flexy.snapflow.Settings.STYLE_LIQUID_RIPPLE,
@@ -142,10 +117,8 @@ public final class HubActivity extends Activity {
                     dev.flexy.pageflow.Settings.STYLE_ZOOM_OUT,
                     dev.flexy.verticalstack.Settings.STYLE_DEPTH_DECK,
                     dev.flexy.taskflow.Settings.STYLE_DEPTH_FAN,
-                    dev.flexy.folderflow.Settings.STYLE_SPRING_BLOOM_3D,
                     dev.flexy.chargeflow.Settings.PAIR_PIXEL,
                     dev.flexy.chargeflow.Settings.PAIR_PIXEL,
-                    dev.flexy.volumeflow.Settings.STYLE_MINIMAL_TOP,
                     dev.flexy.screenfx.Settings.STYLE_PIXEL_WAVE,
                     dev.flexy.backflow.Settings.STYLE_PIXEL_EXPRESSIVE, 3,
                     dev.flexy.snapflow.Settings.STYLE_POLAROID_FLASH,
@@ -157,10 +130,8 @@ public final class HubActivity extends Activity {
                     dev.flexy.pageflow.Settings.STYLE_WAVE,
                     dev.flexy.verticalstack.Settings.STYLE_PARALLAX_ZOOM,
                     dev.flexy.taskflow.Settings.STYLE_WAVE,
-                    dev.flexy.folderflow.Settings.STYLE_VORTEX_ORBITAL,
                     dev.flexy.chargeflow.Settings.PAIR_COLOROS,
                     dev.flexy.chargeflow.Settings.PAIR_COLOROS,
-                    dev.flexy.volumeflow.Settings.STYLE_SAMSUNG_GLASS,
                     dev.flexy.screenfx.Settings.STYLE_CIRCULAR_IRIS,
                     dev.flexy.backflow.Settings.STYLE_ARC_AURORE, 1,
                     dev.flexy.snapflow.Settings.STYLE_LIQUID_RIPPLE,
@@ -172,10 +143,8 @@ public final class HubActivity extends Activity {
                     dev.flexy.pageflow.Settings.STYLE_FLIP_3D,
                     dev.flexy.verticalstack.Settings.STYLE_CUBE_3D,
                     dev.flexy.taskflow.Settings.STYLE_CUBE_3D,
-                    dev.flexy.folderflow.Settings.STYLE_ORIGAMI_UNFOLD,
                     dev.flexy.chargeflow.Settings.PAIR_NEON_CYBER,
                     dev.flexy.chargeflow.Settings.PAIR_WARP,
-                    dev.flexy.volumeflow.Settings.STYLE_NEON_CYBER,
                     dev.flexy.screenfx.Settings.STYLE_CRT_TV,
                     dev.flexy.backflow.Settings.STYLE_NEON_GLOW, 4,
                     dev.flexy.snapflow.Settings.STYLE_NEON_PULSE,
@@ -187,10 +156,8 @@ public final class HubActivity extends Activity {
                     dev.flexy.pageflow.Settings.STYLE_ACCORDION,
                     dev.flexy.verticalstack.Settings.STYLE_CLEAN_SLIDE,
                     dev.flexy.taskflow.Settings.STYLE_ZOOM_FOCUS,
-                    dev.flexy.folderflow.Settings.STYLE_DEPTH_WARP_LENS,
                     dev.flexy.chargeflow.Settings.PAIR_SONAR,
                     dev.flexy.chargeflow.Settings.PAIR_SONAR,
-                    dev.flexy.volumeflow.Settings.STYLE_NOTHING_MATRIX,
                     dev.flexy.screenfx.Settings.STYLE_CINEMA_CURTAIN,
                     dev.flexy.backflow.Settings.STYLE_POINT_MINIMAL, 2,
                     dev.flexy.snapflow.Settings.STYLE_CINEMA_SHUTTER,
@@ -224,7 +191,7 @@ public final class HubActivity extends Activity {
         root.setPadding(dp(18), dp(22), dp(18), dp(44));
         scroll.addView(root);
 
-        // Hero Header (Good Lock style)
+        // Hero Header
         LinearLayout headerRow = new LinearLayout(this);
         headerRow.setOrientation(LinearLayout.HORIZONTAL);
         headerRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -241,14 +208,14 @@ public final class HubActivity extends Activity {
         titleCol.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("15 modules One UI • Presets globaux respectueux");
+        subtitle.setText("Suite One UI épurée • Modules stables + Labo Bêta");
         subtitle.setTextSize(13);
         subtitle.setTextColor(colorSub);
         subtitle.setPadding(0, dp(3), 0, 0);
         titleCol.addView(subtitle);
 
         TextView pill = new TextView(this);
-        pill.setText("Suite v4.0 RC");
+        pill.setText("Suite v4.1 RC");
         pill.setTextSize(11);
         pill.setTypeface(Typeface.DEFAULT_BOLD);
         pill.setTextColor(Color.parseColor("#4DA3FF"));
@@ -338,10 +305,9 @@ public final class HubActivity extends Activity {
         presetBanner.addView(hsv);
         root.addView(presetBanner);
 
-        // ==================== SECTION 1: MAKE UP (LAUNCHER & ANIMATIONS) ====================
+        // ==================== SECTION 1: MAKE UP ====================
         root.addView(makeSectionHeader("Make Up  •  Accueil & Animations"));
 
-        // 1. Fluid Motion
         root.addView(makeModuleCard(
                 "⚡", "#2B7BFF", "Fluid Motion 2.1",
                 "Déverrouillage, retour appli & volet rapide (18 presets)",
@@ -349,7 +315,6 @@ public final class HubActivity extends Activity {
                 v -> startActivity(new Intent(this, dev.flexy.fluidmotion.SettingsActivity.class))
         ));
 
-        // 2. PageFlow
         swPageFlow = new Switch(this);
         swPageFlow.setOnCheckedChangeListener((b, checked) -> {
             if (bindingSwitches) return;
@@ -368,7 +333,6 @@ public final class HubActivity extends Activity {
         subPageFlow = (TextView) pageFlowCard.getTag();
         root.addView(pageFlowCard);
 
-        // 3. VerticalStack
         swVerticalStack = new Switch(this);
         swVerticalStack.setOnCheckedChangeListener((b, checked) -> {
             if (bindingSwitches) return;
@@ -380,36 +344,16 @@ public final class HubActivity extends Activity {
         });
         View verticalStackCard = makeModuleCard(
                 "⇅", "#06B6D4", "VerticalStack",
-                "Piles de widgets verticales façon iOS Smart Stack",
+                "Piles de widgets (Vertical ou Horizontal) + 8 animations",
                 swVerticalStack,
                 v -> startActivity(new Intent(this, dev.flexy.verticalstack.SettingsActivity.class))
         );
         subVerticalStack = (TextView) verticalStackCard.getTag();
         root.addView(verticalStackCard);
 
-        // 4. AppLaunchFX (Ouverture & fermeture d'applis)
-        swAppLaunchFx = new Switch(this);
-        swAppLaunchFx.setOnCheckedChangeListener((b, checked) -> {
-            if (bindingSwitches) return;
-            dev.flexy.applaunchfx.Settings s = dev.flexy.applaunchfx.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.applaunchfx.Settings.FILE, MODE_PRIVATE));
-            s.enabled = checked;
-            s.save(this);
-            refreshLiveStatuses();
-        });
-        View appLaunchCard = makeModuleCard(
-                "🚀", "#7C3AED", "AppLaunchFX",
-                "6 courbes & vitesses d'ouverture d'applis (HyperOS, iOS, Snappy)",
-                swAppLaunchFx,
-                v -> startActivity(new Intent(this, dev.flexy.applaunchfx.SettingsActivity.class))
-        );
-        subAppLaunchFx = (TextView) appLaunchCard.getTag();
-        root.addView(appLaunchCard);
+        // ==================== SECTION 2: SYSTEM FX ====================
+        root.addView(makeSectionHeader("System FX  •  Captures & Haptique"));
 
-        // ==================== SECTION 2: SYSTEM FX (VISUEL & AUDIO) ====================
-        root.addView(makeSectionHeader("System FX  •  Effets & Audio"));
-
-        // 5. SnapFlow
         swSnapFlow = new Switch(this);
         swSnapFlow.setOnCheckedChangeListener((b, checked) -> {
             if (bindingSwitches) return;
@@ -421,14 +365,13 @@ public final class HubActivity extends Activity {
         });
         View snapFlowCard = makeModuleCard(
                 "📸", "#14B8A6", "SnapFlow",
-                "5 animations de capture d'écran (Apple Intelligence Glow, Cinéma)",
+                "5 animations de capture sobres et tactiles (iOS, Leica, One UI, Nothing)",
                 swSnapFlow,
                 v -> startActivity(new Intent(this, dev.flexy.snapflow.SettingsActivity.class))
         );
         subSnapFlow = (TextView) snapFlowCard.getTag();
         root.addView(snapFlowCard);
 
-        // 6. HapticFlow
         swHapticFlow = new Switch(this);
         swHapticFlow.setOnCheckedChangeListener((b, checked) -> {
             if (bindingSwitches) return;
@@ -440,44 +383,23 @@ public final class HubActivity extends Activity {
         });
         View hapticFlowCard = makeModuleCard(
                 "📳", "#0EA5E9", "HapticFlow",
-                "Micro-vibrations Taptic sur pages, dossiers, volume et charge",
+                "Vibrations Taptic calibrées (pages, volume, déverrouillage, charge)",
                 swHapticFlow,
                 v -> startActivity(new Intent(this, dev.flexy.hapticflow.SettingsActivity.class))
         );
         subHapticFlow = (TextView) hapticFlowCard.getTag();
         root.addView(hapticFlowCard);
 
-        // 7. SoundFX (Sons système synthétisés)
-        swSoundFx = new Switch(this);
-        swSoundFx.setOnCheckedChangeListener((b, checked) -> {
-            if (bindingSwitches) return;
-            dev.flexy.soundfx.Settings s = dev.flexy.soundfx.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.soundfx.Settings.FILE, MODE_PRIVATE));
-            s.enabled = checked;
-            s.save(this);
-            refreshLiveStatuses();
-        });
-        View soundFxCard = makeModuleCard(
-                "🎵", "#F43F5E", "SoundFX",
-                "5 packs de sons système 44,1 kHz (iOS, Nothing, Pixel, Sci-Fi, Zen)",
-                swSoundFx,
-                v -> startActivity(new Intent(this, dev.flexy.soundfx.SettingsActivity.class))
-        );
-        subSoundFx = (TextView) soundFxCard.getTag();
-        root.addView(soundFxCard);
-
-        // ==================== SECTION 3: LIFE UP (SYSTÈME & TYPOGRAPHIE) ====================
+        // ==================== SECTION 3: LIFE UP ====================
         root.addView(makeSectionHeader("Life Up  •  Système & Typographie"));
 
-        // 8. Font Studio
         root.addView(makeModuleCard(
                 "Aa", "#F97316", "Font Studio",
-                "Changement de police système en 1 clic (sans patchs ZIP)",
+                "Police système (module KernelSU / montage global / FlipFont)",
                 null,
                 v -> startActivity(new Intent(this, dev.flexy.fontstudio.MainActivity.class))
         ));
 
-        // 9. Power Menu
         swPowerMenu = new Switch(this);
         swPowerMenu.setOnCheckedChangeListener((b, checked) -> {
             if (bindingSwitches) return;
@@ -496,124 +418,19 @@ public final class HubActivity extends Activity {
         subPowerMenu = (TextView) powerMenuCard.getTag();
         root.addView(powerMenuCard);
 
-        // ==================== SECTION 4: BÊTA (MODULES EXPÉRIMENTAUX) ====================
-        root.addView(makeSectionHeader("🧪 Bêta  •  Modules expérimentaux"));
+        // ==================== SECTION 4: LABO BÊTA (COLLAPSED MENU) ====================
+        root.addView(makeSectionHeader("Expérimental"));
 
-        // B1. TaskFlow
-        swTaskFlow = new Switch(this);
-        swTaskFlow.setOnCheckedChangeListener((b, checked) -> {
-            if (bindingSwitches) return;
-            dev.flexy.taskflow.Settings s = dev.flexy.taskflow.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.taskflow.Settings.FILE, MODE_PRIVATE));
-            s.enabled = checked;
-            s.save(this);
-            refreshLiveStatuses();
-        });
-        View taskFlowCard = makeModuleCard(
-                "❐", "#10B981", "TaskFlow",
-                "10 animations 3D fluides pour le Task Changer",
-                swTaskFlow,
-                v -> startActivity(new Intent(this, dev.flexy.taskflow.SettingsActivity.class))
+        View betaCard = makeModuleCard(
+                "🧪", "#6366F1", "Labo Bêta",
+                "TaskFlow, ChargeFlow, AppLaunchFX, SoundFX, ScreenFX, BackFlow",
+                null,
+                v -> startActivity(new Intent(this, BetaHubActivity.class))
         );
-        subTaskFlow = (TextView) taskFlowCard.getTag();
-        root.addView(taskFlowCard);
+        subBetaLab = (TextView) betaCard.getTag();
+        root.addView(betaCard);
 
-        // B2. FolderFlow
-        swFolderFlow = new Switch(this);
-        swFolderFlow.setOnCheckedChangeListener((b, checked) -> {
-            if (bindingSwitches) return;
-            dev.flexy.folderflow.Settings s = dev.flexy.folderflow.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.folderflow.Settings.FILE, MODE_PRIVATE));
-            s.enabled = checked;
-            s.save(this);
-            refreshLiveStatuses();
-        });
-        View folderFlowCard = makeModuleCard(
-                "📂", "#6366F1", "FolderFlow",
-                "6 animations d'ouverture de dossiers One UI Home",
-                swFolderFlow,
-                v -> startActivity(new Intent(this, dev.flexy.folderflow.SettingsActivity.class))
-        );
-        subFolderFlow = (TextView) folderFlowCard.getTag();
-        root.addView(folderFlowCard);
-
-        // B4. ChargeFlow 2.0
-        swChargeFlow = new Switch(this);
-        swChargeFlow.setOnCheckedChangeListener((b, checked) -> {
-            if (bindingSwitches) return;
-            dev.flexy.chargeflow.Settings s = dev.flexy.chargeflow.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.chargeflow.Settings.FILE, MODE_PRIVATE));
-            s.enabled = checked;
-            s.save(this);
-            refreshLiveStatuses();
-        });
-        View chargeFlowCard = makeModuleCard(
-                "🔋", "#F59E0B", "ChargeFlow 2.0",
-                "10 paires cinématiques 120 Hz (Filaire USB-C & Sans fil)",
-                swChargeFlow,
-                v -> startActivity(new Intent(this, dev.flexy.chargeflow.SettingsActivity.class))
-        );
-        subChargeFlow = (TextView) chargeFlowCard.getTag();
-        root.addView(chargeFlowCard);
-
-        // B5. VolumeFlow
-        swVolumeFlow = new Switch(this);
-        swVolumeFlow.setOnCheckedChangeListener((b, checked) -> {
-            if (bindingSwitches) return;
-            dev.flexy.volumeflow.Settings s = dev.flexy.volumeflow.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.volumeflow.Settings.FILE, MODE_PRIVATE));
-            s.enabled = checked;
-            s.save(this);
-            refreshLiveStatuses();
-        });
-        View volumeFlowCard = makeModuleCard(
-                "🔊", "#3B82F6", "VolumeFlow",
-                "Panneau de volume 120 Hz Liquid Glass / HyperOS / Nothing",
-                swVolumeFlow,
-                v -> startActivity(new Intent(this, dev.flexy.volumeflow.SettingsActivity.class))
-        );
-        subVolumeFlow = (TextView) volumeFlowCard.getTag();
-        root.addView(volumeFlowCard);
-
-        // B6. ScreenFX
-        swScreenFx = new Switch(this);
-        swScreenFx.setOnCheckedChangeListener((b, checked) -> {
-            if (bindingSwitches) return;
-            dev.flexy.screenfx.Settings s = dev.flexy.screenfx.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.screenfx.Settings.FILE, MODE_PRIVATE));
-            s.enabled = checked;
-            s.save(this);
-            refreshLiveStatuses();
-        });
-        View screenFxCard = makeModuleCard(
-                "✨", "#A855F7", "ScreenFX",
-                "6 effets d'allumage / extinction (Onde Pixel, CRT TV, Iris)",
-                swScreenFx,
-                v -> startActivity(new Intent(this, dev.flexy.screenfx.SettingsActivity.class))
-        );
-        subScreenFx = (TextView) screenFxCard.getTag();
-        root.addView(screenFxCard);
-
-        // B7. BackFlow
-        swBackFlow = new Switch(this);
-        swBackFlow.setOnCheckedChangeListener((b, checked) -> {
-            if (bindingSwitches) return;
-            dev.flexy.backflow.Settings s = dev.flexy.backflow.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.backflow.Settings.FILE, MODE_PRIVATE));
-            s.enabled = checked;
-            s.save(this);
-            refreshLiveStatuses();
-        });
-        View backFlowCard = makeModuleCard(
-                "‹", "#EC4899", "BackFlow",
-                "Flèche de geste Retour personnalisée (Liquid Glass, Néon, iOS)",
-                swBackFlow,
-                v -> startActivity(new Intent(this, dev.flexy.backflow.SettingsActivity.class))
-        );
-        subBackFlow = (TextView) backFlowCard.getTag();
-        root.addView(backFlowCard);
-
-        // Quick Actions Card
+        // ==================== QUICK ACTIONS ====================
         root.addView(makeSectionHeader("Actions rapides"));
         LinearLayout actionsCard = new LinearLayout(this);
         actionsCard.setOrientation(LinearLayout.VERTICAL);
@@ -657,7 +474,7 @@ public final class HubActivity extends Activity {
         actionsCard.addView(disableAllBtn);
 
         TextView info = new TextView(this);
-        info.setText("Dans Vector / LSPosed, coche uniquement Fluid Lock (scope : One UI Home + Interface système). Un Soft Reboot charge les nouveaux hooks SystemUI (VolumeFlow, ScreenFX, BackFlow, SnapFlow, ChargeFlow 2.0).");
+        info.setText("Dans Vector / LSPosed, coche uniquement Fluid Lock (scope : One UI Home + Interface système).");
         info.setTextSize(12);
         info.setTextColor(colorSub);
         info.setPadding(dp(2), dp(12), dp(2), 0);
@@ -680,15 +497,10 @@ public final class HubActivity extends Activity {
     private void applySuitePreset(SuitePreset sp) {
         int appliedCount = 0;
 
-        // Strict rule: ONLY apply to modules already enabled by the user.
-        // NEVER re-enable or overwrite unchecked modules!
-
-        // 1. Fluid Motion (respecte chaque sous-interrupteur Unlock / App / Shade)
         if (dev.flexy.fluidmotion.Presets.applyPresetToEnabledOnly(this, sp.fluidMotionId)) {
             appliedCount++;
         }
 
-        // 2. PageFlow
         dev.flexy.pageflow.Settings pf = dev.flexy.pageflow.Settings.fromPrefs(
                 getSharedPreferences(dev.flexy.pageflow.Settings.FILE, MODE_PRIVATE));
         if (pf.enabled) {
@@ -697,7 +509,6 @@ public final class HubActivity extends Activity {
             appliedCount++;
         }
 
-        // 3. VerticalStack
         dev.flexy.verticalstack.Settings vs = dev.flexy.verticalstack.Settings.fromPrefs(
                 getSharedPreferences(dev.flexy.verticalstack.Settings.FILE, MODE_PRIVATE));
         if (vs.enabled) {
@@ -706,7 +517,6 @@ public final class HubActivity extends Activity {
             appliedCount++;
         }
 
-        // 4. TaskFlow
         dev.flexy.taskflow.Settings tf = dev.flexy.taskflow.Settings.fromPrefs(
                 getSharedPreferences(dev.flexy.taskflow.Settings.FILE, MODE_PRIVATE));
         if (tf.enabled) {
@@ -715,16 +525,6 @@ public final class HubActivity extends Activity {
             appliedCount++;
         }
 
-        // 5. FolderFlow
-        dev.flexy.folderflow.Settings ff = dev.flexy.folderflow.Settings.fromPrefs(
-                getSharedPreferences(dev.flexy.folderflow.Settings.FILE, MODE_PRIVATE));
-        if (ff.enabled) {
-            ff.style = sp.folderFlowStyle;
-            ff.save(this);
-            appliedCount++;
-        }
-
-        // 6. ChargeFlow
         dev.flexy.chargeflow.Settings cf = dev.flexy.chargeflow.Settings.fromPrefs(
                 getSharedPreferences(dev.flexy.chargeflow.Settings.FILE, MODE_PRIVATE));
         if (cf.enabled) {
@@ -734,16 +534,6 @@ public final class HubActivity extends Activity {
             appliedCount++;
         }
 
-        // 7. VolumeFlow
-        dev.flexy.volumeflow.Settings vf = dev.flexy.volumeflow.Settings.fromPrefs(
-                getSharedPreferences(dev.flexy.volumeflow.Settings.FILE, MODE_PRIVATE));
-        if (vf.enabled) {
-            vf.style = sp.volumeStyle;
-            vf.save(this);
-            appliedCount++;
-        }
-
-        // 8. ScreenFX
         dev.flexy.screenfx.Settings sx = dev.flexy.screenfx.Settings.fromPrefs(
                 getSharedPreferences(dev.flexy.screenfx.Settings.FILE, MODE_PRIVATE));
         if (sx.enabled) {
@@ -752,7 +542,6 @@ public final class HubActivity extends Activity {
             appliedCount++;
         }
 
-        // 9. BackFlow
         dev.flexy.backflow.Settings bf = dev.flexy.backflow.Settings.fromPrefs(
                 getSharedPreferences(dev.flexy.backflow.Settings.FILE, MODE_PRIVATE));
         if (bf.enabled) {
@@ -762,7 +551,6 @@ public final class HubActivity extends Activity {
             appliedCount++;
         }
 
-        // 10. SnapFlow
         dev.flexy.snapflow.Settings sn = dev.flexy.snapflow.Settings.fromPrefs(
                 getSharedPreferences(dev.flexy.snapflow.Settings.FILE, MODE_PRIVATE));
         if (sn.enabled) {
@@ -771,7 +559,6 @@ public final class HubActivity extends Activity {
             appliedCount++;
         }
 
-        // 11. HapticFlow
         dev.flexy.hapticflow.Settings hf = dev.flexy.hapticflow.Settings.fromPrefs(
                 getSharedPreferences(dev.flexy.hapticflow.Settings.FILE, MODE_PRIVATE));
         if (hf.enabled) {
@@ -815,20 +602,10 @@ public final class HubActivity extends Activity {
         tf.enabled = false;
         tf.save(this);
 
-        dev.flexy.folderflow.Settings ff = dev.flexy.folderflow.Settings.fromPrefs(
-                getSharedPreferences(dev.flexy.folderflow.Settings.FILE, MODE_PRIVATE));
-        ff.enabled = false;
-        ff.save(this);
-
         dev.flexy.chargeflow.Settings cf = dev.flexy.chargeflow.Settings.fromPrefs(
                 getSharedPreferences(dev.flexy.chargeflow.Settings.FILE, MODE_PRIVATE));
         cf.enabled = false;
         cf.save(this);
-
-        dev.flexy.volumeflow.Settings vf = dev.flexy.volumeflow.Settings.fromPrefs(
-                getSharedPreferences(dev.flexy.volumeflow.Settings.FILE, MODE_PRIVATE));
-        vf.enabled = false;
-        vf.save(this);
 
         dev.flexy.screenfx.Settings sx = dev.flexy.screenfx.Settings.fromPrefs(
                 getSharedPreferences(dev.flexy.screenfx.Settings.FILE, MODE_PRIVATE));
@@ -905,70 +682,7 @@ public final class HubActivity extends Activity {
             if (swVerticalStack != null) swVerticalStack.setChecked(vs.enabled);
             if (subVerticalStack != null) {
                 subVerticalStack.setText(vs.enabled
-                        ? "Actif • " + dev.flexy.verticalstack.Settings.STYLE_NAMES[vs.style]
-                        : "Désactivé • Touche pour configurer");
-            }
-
-            dev.flexy.taskflow.Settings tf = dev.flexy.taskflow.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.taskflow.Settings.FILE, MODE_PRIVATE));
-            if (swTaskFlow != null) swTaskFlow.setChecked(tf.enabled);
-            if (subTaskFlow != null) {
-                subTaskFlow.setText(tf.enabled
-                        ? "Actif • " + dev.flexy.taskflow.Settings.STYLE_NAMES[tf.style]
-                        : "Désactivé • Touche pour configurer");
-            }
-
-            dev.flexy.folderflow.Settings ff = dev.flexy.folderflow.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.folderflow.Settings.FILE, MODE_PRIVATE));
-            if (swFolderFlow != null) swFolderFlow.setChecked(ff.enabled);
-            if (subFolderFlow != null) {
-                subFolderFlow.setText(ff.enabled
-                        ? "Actif • " + dev.flexy.folderflow.Settings.STYLE_NAMES[ff.style]
-                        : "Désactivé • Touche pour configurer");
-            }
-
-            dev.flexy.applaunchfx.Settings al = dev.flexy.applaunchfx.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.applaunchfx.Settings.FILE, MODE_PRIVATE));
-            if (swAppLaunchFx != null) swAppLaunchFx.setChecked(al.enabled);
-            if (subAppLaunchFx != null) {
-                subAppLaunchFx.setText(al.enabled
-                        ? "Actif • " + dev.flexy.applaunchfx.Settings.STYLE_NAMES[al.style] + " (" + al.speedPercent + "%)"
-                        : "Désactivé • Touche pour configurer");
-            }
-
-            dev.flexy.chargeflow.Settings cf = dev.flexy.chargeflow.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.chargeflow.Settings.FILE, MODE_PRIVATE));
-            if (swChargeFlow != null) swChargeFlow.setChecked(cf.enabled);
-            if (subChargeFlow != null) {
-                subChargeFlow.setText(cf.enabled
-                        ? "Actif • ⚡ " + dev.flexy.chargeflow.Settings.PAIR_NAMES[cf.wiredStyle]
-                        : "Désactivé • Touche pour configurer");
-            }
-
-            dev.flexy.volumeflow.Settings vf = dev.flexy.volumeflow.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.volumeflow.Settings.FILE, MODE_PRIVATE));
-            if (swVolumeFlow != null) swVolumeFlow.setChecked(vf.enabled);
-            if (subVolumeFlow != null) {
-                subVolumeFlow.setText(vf.enabled
-                        ? "Actif • " + dev.flexy.volumeflow.Settings.STYLE_NAMES[vf.style]
-                        : "Désactivé • Touche pour configurer");
-            }
-
-            dev.flexy.screenfx.Settings sx = dev.flexy.screenfx.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.screenfx.Settings.FILE, MODE_PRIVATE));
-            if (swScreenFx != null) swScreenFx.setChecked(sx.enabled);
-            if (subScreenFx != null) {
-                subScreenFx.setText(sx.enabled
-                        ? "Actif • " + dev.flexy.screenfx.Settings.STYLE_NAMES[sx.style]
-                        : "Désactivé • Touche pour configurer");
-            }
-
-            dev.flexy.backflow.Settings bf = dev.flexy.backflow.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.backflow.Settings.FILE, MODE_PRIVATE));
-            if (swBackFlow != null) swBackFlow.setChecked(bf.enabled);
-            if (subBackFlow != null) {
-                subBackFlow.setText(bf.enabled
-                        ? "Actif • " + dev.flexy.backflow.Settings.STYLE_NAMES[bf.style]
+                        ? "Actif • " + (vs.verticalMode ? "Vertical" : "Horizontal") + " • " + dev.flexy.verticalstack.Settings.STYLE_NAMES[vs.style]
                         : "Désactivé • Touche pour configurer");
             }
 
@@ -990,15 +704,6 @@ public final class HubActivity extends Activity {
                         : "Désactivé • Touche pour configurer");
             }
 
-            dev.flexy.soundfx.Settings sf = dev.flexy.soundfx.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.soundfx.Settings.FILE, MODE_PRIVATE));
-            if (swSoundFx != null) swSoundFx.setChecked(sf.enabled);
-            if (subSoundFx != null) {
-                subSoundFx.setText(sf.enabled
-                        ? "Actif • " + dev.flexy.soundfx.Settings.PACK_NAMES[sf.pack]
-                        : "Désactivé • Touche pour configurer");
-            }
-
             dev.flexy.powermenu.Settings pm = dev.flexy.powermenu.Settings.fromPrefs(
                     getSharedPreferences(dev.flexy.powermenu.Settings.FILE, MODE_PRIVATE));
             if (swPowerMenu != null) swPowerMenu.setChecked(pm.enabled);
@@ -1006,6 +711,19 @@ public final class HubActivity extends Activity {
                 subPowerMenu.setText(pm.enabled
                         ? "Actif • Soft Reboot dans le menu Alimentation"
                         : "Désactivé • Touche pour configurer");
+            }
+
+            int betaActive = 0;
+            if (dev.flexy.taskflow.Settings.fromPrefs(getSharedPreferences(dev.flexy.taskflow.Settings.FILE, MODE_PRIVATE)).enabled) betaActive++;
+            if (dev.flexy.chargeflow.Settings.fromPrefs(getSharedPreferences(dev.flexy.chargeflow.Settings.FILE, MODE_PRIVATE)).enabled) betaActive++;
+            if (dev.flexy.applaunchfx.Settings.fromPrefs(getSharedPreferences(dev.flexy.applaunchfx.Settings.FILE, MODE_PRIVATE)).enabled) betaActive++;
+            if (dev.flexy.soundfx.Settings.fromPrefs(getSharedPreferences(dev.flexy.soundfx.Settings.FILE, MODE_PRIVATE)).enabled) betaActive++;
+            if (dev.flexy.screenfx.Settings.fromPrefs(getSharedPreferences(dev.flexy.screenfx.Settings.FILE, MODE_PRIVATE)).enabled) betaActive++;
+            if (dev.flexy.backflow.Settings.fromPrefs(getSharedPreferences(dev.flexy.backflow.Settings.FILE, MODE_PRIVATE)).enabled) betaActive++;
+            if (subBetaLab != null) {
+                subBetaLab.setText(betaActive > 0
+                        ? betaActive + " module(s) bêta actif(s) • Touche pour ouvrir"
+                        : "6 modules expérimentaux • Touche pour ouvrir");
             }
         } finally {
             bindingSwitches = false;
@@ -1054,7 +772,6 @@ public final class HubActivity extends Activity {
         clp.bottomMargin = dp(12);
         card.setLayoutParams(clp);
 
-        // Colored icon tile
         TextView icon = new TextView(this);
         icon.setText(glyph);
         icon.setTextSize(20);
@@ -1070,7 +787,6 @@ public final class HubActivity extends Activity {
         icon.setLayoutParams(ilp);
         card.addView(icon);
 
-        // Title + subtitle
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

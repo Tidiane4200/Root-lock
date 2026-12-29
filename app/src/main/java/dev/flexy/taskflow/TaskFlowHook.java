@@ -6,6 +6,7 @@ import android.view.ViewGroup;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
+import java.util.ArrayList;
 import java.util.WeakHashMap;
 
 public final class TaskFlowHook {
@@ -133,12 +134,17 @@ public final class TaskFlowHook {
         if (rvW <= 0 || rvH <= 0) return;
 
         if (!cfg.enabled) {
-            for (int i = 0; i < count; i++) {
-                View c = rv.getChildAt(i);
-                if (isTaskCard(c, taskViewCls, deskTaskCls)) {
+            if (TOUCHED_CARDS.isEmpty()) {
+                return;
+            }
+            ArrayList<View> toReset = new ArrayList<>(TOUCHED_CARDS.keySet());
+            for (View c : toReset) {
+                if (c != null) {
                     resetCard(c);
                 }
             }
+            TOUCHED_CARDS.clear();
+            APPLIED_CURVE_Y.clear();
             return;
         }
 
@@ -198,16 +204,18 @@ public final class TaskFlowHook {
             float p = (childCenter - centerRv) / normSpan; // 0 = centered card, <0 = left, >0 = right
             float absRawP = Math.abs(p);
 
-            // Centered card deadzone: cleanly reset without any twitch or flicker
-            if (absRawP < 0.02f) {
-                resetCard(child);
+            // Centered card deadzone: never overwrite scaleX/scaleY on the centered card (absRawP < 0.08f)
+            if (absRawP < 0.08f) {
+                if (TOUCHED_CARDS.containsKey(child) || APPLIED_CURVE_Y.containsKey(child)) {
+                    resetCenterCardPreservingScale(child);
+                }
                 continue;
             }
 
             float clampedP = Math.max(-1.5f, Math.min(1.5f, p));
             float absP = Math.min(1f, absRawP);
-            // Smooth C1 ramp from 0 at absP<=0.02 to 1 at absP>=0.25 so crossing center never flickers
-            float weight = smoothstep(0.02f, 0.25f, absP);
+            // Smooth C1 ramp from 0 at absP<=0.08 to 1 at absP>=0.28 so crossing center never flickers
+            float weight = smoothstep(0.08f, 0.28f, absP);
             float gentleP = absP * weight; // strictly monotonic, zero-slope at center
 
             setCameraDistanceIfChanged(child, cameraDist);
@@ -312,6 +320,20 @@ public final class TaskFlowHook {
             setAlphaIfChanged(child, clampedAlpha);
             TOUCHED_CARDS.put(child, Boolean.TRUE);
         }
+    }
+
+    private static void resetCenterCardPreservingScale(View child) {
+        float cx = child.getMeasuredWidth() * 0.5f;
+        float cy = child.getMeasuredHeight() * 0.5f;
+        if (cx > 0f) setPivotXIfChanged(child, cx);
+        if (cy > 0f) setPivotYIfChanged(child, cy);
+        setRotationIfChanged(child, 0f);
+        setRotationXIfChanged(child, 0f);
+        setRotationYIfChanged(child, 0f);
+        setTranslationYIfChanged(child, 0f);
+        APPLIED_CURVE_Y.remove(child);
+        TOUCHED_CARDS.remove(child);
+        setAlphaIfChanged(child, 1f);
     }
 
     private static void resetCard(View child) {
