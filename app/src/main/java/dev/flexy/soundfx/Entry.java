@@ -27,11 +27,14 @@ public final class Entry implements IXposedHookLoadPackage {
     private static final long SCREENSHOT_DEBOUNCE_MS = 1500L;
 
     private static volatile boolean registered = false;
+    private static volatile Context appCtx = null;
     private static volatile long lastScreenshotMs = 0L;
     private static volatile long lastScreenshotId = -1L;
 
+    private static final Object SHOT_LOCK = new Object();
+
     private static final ExecutorService IO_EXEC = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "SoundFX-ShotCheck");
+        Thread t = new Thread(r, "SoundFX-Dispatch");
         t.setDaemon(true);
         return t;
     });
@@ -48,7 +51,8 @@ public final class Entry implements IXposedHookLoadPackage {
                     try {
                         Application app = (Application) param.thisObject;
                         if (app != null && SYSTEMUI.equals(app.getPackageName())) {
-                            registerListeners(app);
+                            appCtx = app.getApplicationContext() != null ? app.getApplicationContext() : app;
+                            registerListeners(appCtx);
                         }
                     } catch (Throwable t) {
                         XposedBridge.log("SoundFX: onCreate err: " + t);
@@ -58,6 +62,65 @@ public final class Entry implements IXposedHookLoadPackage {
         } catch (Throwable t) {
             XposedBridge.log("SoundFX: hook Application.onCreate failed: " + t);
         }
+
+        // Direct SystemUI screenshot hooks for instant, zero-latency audio sync
+        hookScreenshotClasses(lpparam.classLoader);
+    }
+
+    private static void hookScreenshotClasses(ClassLoader cl) {
+        if (cl == null) return;
+
+        String[] controllerClasses = new String[] {
+                "com.android.systemui.screenshot.ScreenshotController",
+                "com.android.systemui.screenshot.LegacyScreenshotController"
+        };
+        String[] controllerMethods = new String[] {
+                "handleScreenshot",
+                "takeScreenshotFullscreen",
+                "takeScreenshotPartial",
+                "saveScreenshotInWorkerThread"
+        };
+        for (String clsName : controllerClasses) {
+            Class<?> cls = XposedHelpers.findClassIfExists(clsName, cl);
+            if (cls == null) continue;
+            for (String m : controllerMethods) {
+                try {
+                    XposedBridge.hookAllMethods(cls, m, new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            Context ctx = appCtx;
+                            if (ctx != null) {
+                                triggerScreenshotSoundAsync(ctx);
+                            }
+                        }
+                    });
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+
+        Class<?> svcCls = XposedHelpers.findClassIfExists(
+                "com.android.systemui.screenshot.TakeScreenshotService", cl);
+        if (svcCls != null) {
+            String[] svcMethods = new String[] { "handleRequest", "onBind" };
+            for (String m : svcMethods) {
+                try {
+                    XposedBridge.hookAllMethods(svcCls, m, new XC_MethodHook() {
+                        @Override
+                        protected void beforeHookedMethod(MethodHookParam param) {
+                            Context ctx = appCtx;
+                            if (ctx == null && param.thisObject instanceof Context) {
+                                ctx = ((Context) param.thisObject).getApplicationContext();
+                            }
+                            if (ctx != null) {
+                                triggerScreenshotSoundAsync(ctx);
+                            }
+                        }
+                    });
+                } catch (Throwable ignored) {
+                }
+            }
+        }
     }
 
     private static synchronized void registerListeners(final Context ctx) {
@@ -65,6 +128,14 @@ public final class Entry implements IXposedHookLoadPackage {
         registered = true;
 
         final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+
+        // Pre-warm settings off the UI thread so the first event has zero IPC delay
+        IO_EXEC.execute(() -> {
+            try {
+                RemoteSettings.get(app);
+            } catch (Throwable ignored) {
+            }
+        });
 
         try {
             IntentFilter filter = new IntentFilter();
@@ -75,28 +146,12 @@ public final class Entry implements IXposedHookLoadPackage {
             BroadcastReceiver receiver = new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context c, Intent intent) {
-                    try {
-                        if (intent == null || intent.getAction() == null) return;
-                        Settings cfg = RemoteSettings.get(app);
-                        if (!cfg.enabled) return;
+                    if (intent == null) return;
+                    final String action = intent.getAction();
+                    if (action == null) return;
 
-                        String action = intent.getAction();
-                        if (Intent.ACTION_SCREEN_OFF.equals(action)) {
-                            if (cfg.onLock) {
-                                SoundSynth.play(app, cfg.pack, SoundSynth.EVENT_LOCK, cfg.volume, cfg.respectSilent);
-                            }
-                        } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
-                            if (cfg.onUnlock) {
-                                SoundSynth.play(app, cfg.pack, SoundSynth.EVENT_UNLOCK, cfg.volume, cfg.respectSilent);
-                            }
-                        } else if (Intent.ACTION_POWER_CONNECTED.equals(action)) {
-                            if (cfg.onCharge) {
-                                SoundSynth.play(app, cfg.pack, SoundSynth.EVENT_CHARGE, cfg.volume, cfg.respectSilent);
-                            }
-                        }
-                    } catch (Throwable t) {
-                        XposedBridge.log("SoundFX: receiver err: " + t);
-                    }
+                    // Dispatch completely off the UI thread (zero main-thread binder IPC)
+                    IO_EXEC.execute(() -> handleBroadcastAction(app, action));
                 }
             };
 
@@ -112,6 +167,7 @@ public final class Entry implements IXposedHookLoadPackage {
             return;
         }
 
+        // MediaStore ContentObserver fallback for ROMs with custom screenshot services
         try {
             ContentObserver shotObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
                 @Override
@@ -121,17 +177,11 @@ public final class Entry implements IXposedHookLoadPackage {
 
                 @Override
                 public void onChange(boolean selfChange, final Uri uri) {
-                    try {
-                        long now = SystemClock.uptimeMillis();
-                        if (now - lastScreenshotMs < SCREENSHOT_DEBOUNCE_MS) return;
+                    long now = SystemClock.uptimeMillis();
+                    if (now - lastScreenshotMs < SCREENSHOT_DEBOUNCE_MS) return;
 
-                        final Settings cfg = RemoteSettings.get(app);
-                        if (!cfg.enabled || !cfg.onScreenshot) return;
-
-                        IO_EXEC.execute(() -> checkRecentScreenshot(app, uri, cfg));
-                    } catch (Throwable t) {
-                        XposedBridge.log("SoundFX: shotObserver err: " + t);
-                    }
+                    // Query settings & MediaStore entirely off the UI thread
+                    IO_EXEC.execute(() -> checkRecentScreenshot(app, uri));
                 }
             };
 
@@ -145,11 +195,54 @@ public final class Entry implements IXposedHookLoadPackage {
         }
     }
 
-    private static void checkRecentScreenshot(Context app, Uri changedUri, Settings cfg) {
+    private static void handleBroadcastAction(Context app, String action) {
+        try {
+            Settings cfg = RemoteSettings.get(app);
+            if (cfg == null || !cfg.enabled) return;
+
+            if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                if (cfg.onLock) {
+                    SoundSynth.play(app, cfg.pack, SoundSynth.EVENT_LOCK, cfg.volume, cfg.respectSilent);
+                }
+            } else if (Intent.ACTION_USER_PRESENT.equals(action)) {
+                if (cfg.onUnlock) {
+                    SoundSynth.play(app, cfg.pack, SoundSynth.EVENT_UNLOCK, cfg.volume, cfg.respectSilent);
+                }
+            } else if (Intent.ACTION_POWER_CONNECTED.equals(action)) {
+                if (cfg.onCharge) {
+                    SoundSynth.play(app, cfg.pack, SoundSynth.EVENT_CHARGE, cfg.volume, cfg.respectSilent);
+                }
+            }
+        } catch (Throwable t) {
+            XposedBridge.log("SoundFX: dispatch err: " + t);
+        }
+    }
+
+    private static void triggerScreenshotSoundAsync(final Context app) {
+        long now = SystemClock.uptimeMillis();
+        synchronized (SHOT_LOCK) {
+            if (now - lastScreenshotMs < SCREENSHOT_DEBOUNCE_MS) return;
+            lastScreenshotMs = now;
+        }
+        IO_EXEC.execute(() -> {
+            try {
+                Settings cfg = RemoteSettings.get(app);
+                if (cfg == null || !cfg.enabled || !cfg.onScreenshot) return;
+                SoundSynth.play(app, cfg.pack, SoundSynth.EVENT_SCREENSHOT, cfg.volume, cfg.respectSilent);
+            } catch (Throwable t) {
+                XposedBridge.log("SoundFX: shot trigger err: " + t);
+            }
+        });
+    }
+
+    private static void checkRecentScreenshot(Context app, Uri changedUri) {
         Cursor cursor = null;
         try {
             long nowUptime = SystemClock.uptimeMillis();
             if (nowUptime - lastScreenshotMs < SCREENSHOT_DEBOUNCE_MS) return;
+
+            Settings cfg = RemoteSettings.get(app);
+            if (cfg == null || !cfg.enabled || !cfg.onScreenshot) return;
 
             Uri queryUri = (changedUri != null && changedUri.toString().startsWith(
                     MediaStore.Images.Media.EXTERNAL_CONTENT_URI.toString()))
@@ -197,8 +290,12 @@ public final class Entry implements IXposedHookLoadPackage {
             String combined = ((name != null ? name : "") + " " + (path != null ? path : ""))
                     .toLowerCase(Locale.ROOT);
             if (combined.contains("screenshot") || combined.contains("capture")) {
-                lastScreenshotId = id;
-                lastScreenshotMs = SystemClock.uptimeMillis();
+                synchronized (SHOT_LOCK) {
+                    long checkNow = SystemClock.uptimeMillis();
+                    if (checkNow - lastScreenshotMs < SCREENSHOT_DEBOUNCE_MS) return;
+                    lastScreenshotId = id;
+                    lastScreenshotMs = checkNow;
+                }
                 SoundSynth.play(app, cfg.pack, SoundSynth.EVENT_SCREENSHOT, cfg.volume, cfg.respectSilent);
             }
         } catch (Throwable ignored) {

@@ -12,23 +12,12 @@ final class FontApplier {
     static final String MODULE_DIR = "/data/adb/modules/" + MODULE_ID;
     static final String MODULE_FONTS_DIR = MODULE_DIR + "/system/fonts";
 
-    private static final String[] TARGET_FONTS = {
+    // Exact verified One UI 9 system fonts targeted first
+    private static final String[] PRIMARY_FONTS = {
             "OneUISans-VF.ttf",
             "Roboto-Regular.ttf",
-            "Roboto-Medium.ttf",
-            "Roboto-Bold.ttf",
             "RobotoFlex-Regular.ttf",
-            "RobotoStatic-Regular.ttf",
-            "SamsungOne-400.ttf",
-            "SamsungOne-500.ttf",
-            "SamsungOne-600.ttf",
-            "SamsungOne-700.ttf",
-            "SEC-Regular.ttf",
-            "SEC-Medium.ttf",
-            "SEC-SemiBold.ttf",
-            "SEC-Bold.ttf",
-            "DroidSans.ttf",
-            "DroidSans-Bold.ttf"
+            "RobotoStatic-Regular.ttf"
     };
 
     private static final String[] LEGACY_MODULES = {
@@ -38,6 +27,9 @@ final class FontApplier {
             "/data/adb/modules/font_space_grotesk",
             "/data/adb/modules/font_outfit"
     };
+
+    private static volatile String[] cachedGlobalSuPrefix = null;
+    private static volatile String cachedSuMethodLabel = "su";
 
     private FontApplier() {
     }
@@ -64,9 +56,26 @@ final class FontApplier {
         }
     }
 
-    static ExecResult runRoot(String cmd) {
+    static final class DiagnosticInfo {
+        final boolean hasRoot;
+        final boolean globalNsActive;
+        final String nsMethod;
+        final int mountedCount;
+        final String installedFontName;
+
+        DiagnosticInfo(boolean hasRoot, boolean globalNsActive, String nsMethod,
+                       int mountedCount, String installedFontName) {
+            this.hasRoot = hasRoot;
+            this.globalNsActive = globalNsActive;
+            this.nsMethod = nsMethod;
+            this.mountedCount = mountedCount;
+            this.installedFontName = installedFontName;
+        }
+    }
+
+    private static ExecResult execProcess(String... command) {
         try {
-            Process p = new ProcessBuilder("su", "-c", cmd)
+            Process p = new ProcessBuilder(command)
                     .redirectErrorStream(true)
                     .start();
             StringBuilder sb = new StringBuilder();
@@ -83,22 +92,96 @@ final class FontApplier {
         }
     }
 
+    static ExecResult runRoot(String cmd) {
+        return execProcess("su", "-c", cmd);
+    }
+
+    private static String[] resolveGlobalSuPrefix() {
+        String[] prefix = cachedGlobalSuPrefix;
+        if (prefix != null) return prefix;
+        synchronized (FontApplier.class) {
+            if (cachedGlobalSuPrefix != null) return cachedGlobalSuPrefix;
+            ExecResult r1 = execProcess("su", "--mount-master", "-c", "id");
+            if (r1.exitCode == 0 && r1.output.contains("uid=0")) {
+                cachedSuMethodLabel = "su --mount-master";
+                cachedGlobalSuPrefix = new String[]{"su", "--mount-master", "-c"};
+                return cachedGlobalSuPrefix;
+            }
+            ExecResult r2 = execProcess("su", "-mm", "-c", "id");
+            if (r2.exitCode == 0 && r2.output.contains("uid=0")) {
+                cachedSuMethodLabel = "su -mm";
+                cachedGlobalSuPrefix = new String[]{"su", "-mm", "-c"};
+                return cachedGlobalSuPrefix;
+            }
+            ExecResult r3 = execProcess("su", "-c", "id");
+            if (r3.exitCode == 0 && r3.output.contains("uid=0")) {
+                cachedSuMethodLabel = "su + nsenter";
+                cachedGlobalSuPrefix = new String[]{"su", "-c"};
+                return cachedGlobalSuPrefix;
+            }
+            return new String[]{"su", "-c"};
+        }
+    }
+
+    private static String wrapForGlobalNamespace(String cmd) {
+        return "SELF_NS=$(readlink /proc/self/ns/mnt 2>/dev/null)\n"
+                + "INIT_NS=$(readlink /proc/1/ns/mnt 2>/dev/null)\n"
+                + "if [ -n \"$INIT_NS\" ] && [ \"$SELF_NS\" != \"$INIT_NS\" ] && command -v nsenter >/dev/null 2>&1; then\n"
+                + "  exec nsenter --mount=/proc/1/ns/mnt -- sh -c " + shQuote(cmd) + "\n"
+                + "fi\n"
+                + cmd;
+    }
+
+    static ExecResult runGlobalRoot(String cmd) {
+        String[] prefix = resolveGlobalSuPrefix();
+        String wrapped = wrapForGlobalNamespace(cmd);
+        String[] full = new String[prefix.length + 1];
+        System.arraycopy(prefix, 0, full, 0, prefix.length);
+        full[prefix.length] = wrapped;
+        return execProcess(full);
+    }
+
     static boolean hasRoot() {
-        ExecResult r = runRoot("id");
+        ExecResult r = runGlobalRoot("id");
         return r.exitCode == 0 && r.output.contains("uid=0");
     }
 
-    static String readInstalledFontName() {
-        ExecResult r = runRoot("if [ -f '" + MODULE_DIR + "/module.prop' ] && [ ! -f '" + MODULE_DIR + "/disable' ] && [ ! -f '" + MODULE_DIR + "/remove' ]; then grep '^description=' '" + MODULE_DIR + "/module.prop' | head -n 1; fi");
-        if (r.exitCode == 0 && r.output != null && r.output.startsWith("description=")) {
-            String desc = r.output.substring("description=".length()).trim();
-            int idx = desc.indexOf(':');
-            if (idx >= 0 && idx + 1 < desc.length()) {
-                return desc.substring(idx + 1).trim();
-            }
-            return desc;
+    static DiagnosticInfo checkDiagnostic() {
+        String script = "ID_OUT=$(id 2>/dev/null)\n"
+                + "SELF_NS=$(readlink /proc/self/ns/mnt 2>/dev/null || echo '')\n"
+                + "INIT_NS=$(readlink /proc/1/ns/mnt 2>/dev/null || echo '')\n"
+                + "if [ -n \"$INIT_NS\" ] && [ \"$SELF_NS\" = \"$INIT_NS\" ]; then NS_OK=1; else NS_OK=0; fi\n"
+                + "VERIFIED=$(grep -c '/system/fonts/' /proc/1/mounts 2>/dev/null || echo 0)\n"
+                + "DESC=''\n"
+                + "if [ -f " + shQuote(MODULE_DIR + "/module.prop") + " ] && [ ! -f " + shQuote(MODULE_DIR + "/disable") + " ] && [ ! -f " + shQuote(MODULE_DIR + "/remove") + " ]; then\n"
+                + "  DESC=$(grep '^description=' " + shQuote(MODULE_DIR + "/module.prop") + " 2>/dev/null | head -n 1)\n"
+                + "fi\n"
+                + "echo \"FLUIDLOCK_ID=$ID_OUT\"\n"
+                + "echo \"FLUIDLOCK_GLOBAL_NS=$NS_OK\"\n"
+                + "echo \"FLUIDLOCK_VERIFIED=$VERIFIED\"\n"
+                + "echo \"FLUIDLOCK_DESC=$DESC\"\n";
+
+        ExecResult r = runGlobalRoot(script);
+        if (r.exitCode != 0 || r.output == null || !r.output.contains("uid=0")) {
+            return new DiagnosticInfo(false, false, "aucun", 0, null);
         }
-        return null;
+        boolean nsOk = parseIntMarker(r.output, "FLUIDLOCK_GLOBAL_NS=") == 1;
+        int mounted = parseIntMarker(r.output, "FLUIDLOCK_VERIFIED=");
+        String descLine = parseStringMarker(r.output, "FLUIDLOCK_DESC=");
+        String installedName = null;
+        if (descLine != null && descLine.startsWith("description=")) {
+            String desc = descLine.substring("description=".length()).trim();
+            int idx = desc.indexOf(':');
+            installedName = (idx >= 0 && idx + 1 < desc.length())
+                    ? desc.substring(idx + 1).trim()
+                    : desc;
+        }
+        String method = nsOk ? cachedSuMethodLabel : "namespace isolé";
+        return new DiagnosticInfo(true, nsOk, method, mounted, installedName);
+    }
+
+    static String readInstalledFontName() {
+        return checkDiagnostic().installedFontName;
     }
 
     static File copyStreamToCache(Context ctx, InputStream in, String fileName) throws Exception {
@@ -144,6 +227,12 @@ final class FontApplier {
         String safeName = sanitizePropValue(displayName);
         String srcPath = shQuote(sourceFontFile.getAbsolutePath());
 
+        StringBuilder primaryList = new StringBuilder();
+        for (int i = 0; i < PRIMARY_FONTS.length; i++) {
+            if (i > 0) primaryList.append(' ');
+            primaryList.append(PRIMARY_FONTS[i]);
+        }
+
         StringBuilder script = new StringBuilder();
         script.append("set -e\n");
         script.append("SRC=").append(srcPath).append("\n");
@@ -169,38 +258,87 @@ final class FontApplier {
         script.append("description=Police systeme One UI : ").append(safeName).append("\n");
         script.append("EOF\n");
 
-        // Copy font to all Samsung / Android system font targets
-        script.append("MOUNTED=0\n");
-        for (String target : TARGET_FONTS) {
-            script.append("cp -f \"$SRC\" \"$FONTS/").append(target).append("\"\n");
-            script.append("chmod 0644 \"$FONTS/").append(target).append("\"\n");
-        }
+        // Build target list: exact verified One UI 9 fonts first, plus any existing SamsungOne* / SEC* / Roboto-* in /system/fonts/
+        script.append("TARGETS=\"").append(primaryList).append("\"\n");
+        script.append("for f in /system/fonts/SamsungOne*.ttf /system/fonts/SamsungOne*.otf ")
+                .append("/system/fonts/SEC*.ttf /system/fonts/SEC*.otf ")
+                .append("/system/fonts/Roboto-*.ttf /system/fonts/Roboto-*.otf; do\n");
+        script.append("  [ -f \"$f\" ] || continue\n");
+        script.append("  base=$(basename \"$f\")\n");
+        script.append("  case \" $TARGETS \" in\n");
+        script.append("    *\" $base \"*) ;;\n");
+        script.append("    *) TARGETS=\"$TARGETS $base\" ;;\n");
+        script.append("  esac\n");
+        script.append("done\n");
 
+        // Copy chosen font to world-readable SELinux-labeled module path
+        script.append("for target in $TARGETS; do\n");
+        script.append("  cp -f \"$SRC\" \"$FONTS/$target\"\n");
+        script.append("  chmod 0644 \"$FONTS/$target\"\n");
+        script.append("done\n");
         script.append("chown -R 0:0 \"$MOD\" 2>/dev/null || true\n");
         script.append("chmod 0755 \"$MOD\" \"$MOD/system\" \"$FONTS\"\n");
         script.append("chmod 0644 \"$MOD/module.prop\"\n");
         script.append("chcon -R u:object_r:system_file:s0 \"$MOD/system\" 2>/dev/null || true\n");
 
-        // Attempt live bind mount over existing /system/fonts/* targets
+        // Unmount any previous /system/fonts/* bind-mounts in /proc/1/ns/mnt, then bind-mount fresh
         script.append("set +e\n");
-        for (String target : TARGET_FONTS) {
-            script.append("if [ -f \"/system/fonts/").append(target).append("\" ]; then\n");
-            script.append("  umount -l \"/system/fonts/").append(target).append("\" 2>/dev/null || true\n");
-            script.append("  if mount --bind \"$FONTS/").append(target).append("\" \"/system/fonts/").append(target).append("\" 2>/dev/null; then\n");
-            script.append("    MOUNTED=$((MOUNTED+1))\n");
-            script.append("  fi\n");
-            script.append("fi\n");
-        }
-        script.append("echo \"FLUIDLOCK_MOUNTED=$MOUNTED\"\n");
+        script.append("while read -r _ mp _; do\n");
+        script.append("  case \"$mp\" in\n");
+        script.append("    /system/fonts/*) umount -l \"$mp\" 2>/dev/null || true ;;\n");
+        script.append("  esac\n");
+        script.append("done < /proc/1/mounts\n");
 
-        ExecResult res = runRoot(script.toString());
+        script.append("ATTEMPTED=0\n");
+        script.append("LAST_ERR=''\n");
+        script.append("for target in $TARGETS; do\n");
+        script.append("  if [ -f \"/system/fonts/$target\" ]; then\n");
+        script.append("    if ERR=$(mount --bind \"$FONTS/$target\" \"/system/fonts/$target\" 2>&1); then\n");
+        script.append("      ATTEMPTED=$((ATTEMPTED+1))\n");
+        script.append("    elif [ -n \"$ERR\" ]; then\n");
+        script.append("      LAST_ERR=\"$ERR\"\n");
+        script.append("    fi\n");
+        script.append("  fi\n");
+        script.append("done\n");
+
+        // Verify actual global mounts in /proc/1/mounts
+        script.append("VERIFIED=$(grep -c '/system/fonts/' /proc/1/mounts 2>/dev/null || echo 0)\n");
+        script.append("SELF_NS=$(readlink /proc/self/ns/mnt 2>/dev/null || echo '')\n");
+        script.append("INIT_NS=$(readlink /proc/1/ns/mnt 2>/dev/null || echo '')\n");
+        script.append("if [ -n \"$INIT_NS\" ] && [ \"$SELF_NS\" = \"$INIT_NS\" ]; then NS_OK=1; else NS_OK=0; fi\n");
+        script.append("echo \"FLUIDLOCK_GLOBAL_NS=$NS_OK\"\n");
+        script.append("echo \"FLUIDLOCK_ATTEMPTED=$ATTEMPTED\"\n");
+        script.append("echo \"FLUIDLOCK_VERIFIED=$VERIFIED\"\n");
+        script.append("if [ -n \"$LAST_ERR\" ]; then echo \"FLUIDLOCK_LAST_ERR=$LAST_ERR\"; fi\n");
+
+        ExecResult res = runGlobalRoot(script.toString());
         if (res.exitCode != 0) {
             String err = res.output.isEmpty() ? "Code de sortie " + res.exitCode : res.output;
             return new ApplyResult(false, 0, err);
         }
 
-        int mounted = parseMountedCount(res.output);
-        return new ApplyResult(true, mounted, null);
+        int verified = parseIntMarker(res.output, "FLUIDLOCK_VERIFIED=");
+        int attempted = parseIntMarker(res.output, "FLUIDLOCK_ATTEMPTED=");
+        boolean nsOk = parseIntMarker(res.output, "FLUIDLOCK_GLOBAL_NS=") == 1;
+        String lastErr = parseStringMarker(res.output, "FLUIDLOCK_LAST_ERR=");
+
+        if (verified <= 0) {
+            StringBuilder diag = new StringBuilder();
+            diag.append("Aucun montage global vérifié dans /proc/1/mounts (0/");
+            diag.append(attempted).append(").\n");
+            if (!nsOk) {
+                diag.append("Cause : le shell root est resté dans un namespace isolé (su --mount-master / nsenter non appliqué).\n");
+            } else {
+                diag.append("Namespace global actif (").append(cachedSuMethodLabel).append("), mais mount --bind a échoué.\n");
+            }
+            if (lastErr != null && !lastErr.isEmpty()) {
+                diag.append("Détail : ").append(lastErr).append("\n");
+            }
+            diag.append("Note : la police a tout de même été copiée dans ").append(MODULE_FONTS_DIR).append(".");
+            return new ApplyResult(false, 0, diag.toString());
+        }
+
+        return new ApplyResult(true, verified, null);
     }
 
     static ApplyResult restoreStockFont() {
@@ -210,13 +348,15 @@ final class FontApplier {
 
         StringBuilder script = new StringBuilder();
         script.append("UNMOUNTED=0\n");
-        for (String target : TARGET_FONTS) {
-            script.append("if mount | grep -q \"/system/fonts/").append(target).append("\"; then\n");
-            script.append("  if umount -l \"/system/fonts/").append(target).append("\" 2>/dev/null; then\n");
-            script.append("    UNMOUNTED=$((UNMOUNTED+1))\n");
-            script.append("  fi\n");
-            script.append("fi\n");
-        }
+        script.append("while read -r _ mp _; do\n");
+        script.append("  case \"$mp\" in\n");
+        script.append("    /system/fonts/*)\n");
+        script.append("      if umount -l \"$mp\" 2>/dev/null; then\n");
+        script.append("        UNMOUNTED=$((UNMOUNTED+1))\n");
+        script.append("      fi\n");
+        script.append("      ;;\n");
+        script.append("  esac\n");
+        script.append("done < /proc/1/mounts\n");
 
         script.append("rm -rf ").append(shQuote(MODULE_DIR))
                 .append(' ').append(shQuote("/data/adb/modules_update/" + MODULE_ID));
@@ -224,23 +364,24 @@ final class FontApplier {
             script.append(' ').append(shQuote(legacy));
         }
         script.append(" 2>/dev/null || true\n");
-        script.append("echo \"FLUIDLOCK_MOUNTED=$UNMOUNTED\"\n");
+        script.append("REMAINING=$(grep -c '/system/fonts/' /proc/1/mounts 2>/dev/null || echo 0)\n");
+        script.append("echo \"FLUIDLOCK_UNMOUNTED=$UNMOUNTED\"\n");
+        script.append("echo \"FLUIDLOCK_VERIFIED=$REMAINING\"\n");
 
-        ExecResult res = runRoot(script.toString());
+        ExecResult res = runGlobalRoot(script.toString());
         if (res.exitCode != 0) {
             String err = res.output.isEmpty() ? "Code de sortie " + res.exitCode : res.output;
             return new ApplyResult(false, 0, err);
         }
-        return new ApplyResult(true, parseMountedCount(res.output), null);
+        return new ApplyResult(true, parseIntMarker(res.output, "FLUIDLOCK_UNMOUNTED="), null);
     }
 
     static ExecResult softReboot() {
-        return runRoot("setprop ctl.restart zygote 2>/dev/null || killall zygote 2>/dev/null || killall -9 zygote");
+        return runGlobalRoot("setprop ctl.restart zygote 2>/dev/null || killall zygote 2>/dev/null || killall -9 zygote");
     }
 
-    private static int parseMountedCount(String output) {
+    private static int parseIntMarker(String output, String marker) {
         if (output == null) return 0;
-        String marker = "FLUIDLOCK_MOUNTED=";
         int idx = output.lastIndexOf(marker);
         if (idx < 0) return 0;
         String rest = output.substring(idx + marker.length()).trim();
@@ -254,6 +395,15 @@ final class FontApplier {
         } catch (NumberFormatException ignored) {
             return 0;
         }
+    }
+
+    private static String parseStringMarker(String output, String marker) {
+        if (output == null) return null;
+        int idx = output.lastIndexOf(marker);
+        if (idx < 0) return null;
+        String rest = output.substring(idx + marker.length());
+        int nl = rest.indexOf('\n');
+        return (nl >= 0 ? rest.substring(0, nl) : rest).trim();
     }
 
     private static String shQuote(String s) {

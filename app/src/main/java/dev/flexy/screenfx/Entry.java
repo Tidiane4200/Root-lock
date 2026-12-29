@@ -19,15 +19,26 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 public final class Entry implements IXposedHookLoadPackage {
     private static final String SYSTEMUI = "com.android.systemui";
+    private static final String CLS_SCREEN_LIFECYCLE = "com.android.systemui.keyguard.ScreenLifecycle";
+    private static final long OLED_WAKE_SYNC_DELAY_MS = 110L;
+    private static final long WAKE_DEBOUNCE_MS = 550L;
+    private static final long SLEEP_DEBOUNCE_MS = 220L;
+
+    private static volatile Application systemUiApp = null;
     private static volatile boolean registered = false;
+    private static volatile boolean lifecycleHooked = false;
     private static volatile ScreenFxView activeOverlay = null;
-    private static volatile long lastTriggerMs = 0L;
+    private static volatile long lastWakeTriggerMs = 0L;
+    private static volatile long lastSleepTriggerMs = 0L;
+    private static volatile Runnable pendingWakeTask = null;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) {
         if (lpparam == null || !SYSTEMUI.equals(lpparam.packageName)) return;
         if (lpparam.processName != null && !SYSTEMUI.equals(lpparam.processName)) return;
+
+        installScreenLifecycleHook(lpparam.classLoader);
 
         try {
             XposedHelpers.findAndHookMethod(Application.class, "onCreate", new XC_MethodHook() {
@@ -36,6 +47,9 @@ public final class Entry implements IXposedHookLoadPackage {
                     try {
                         Application app = (Application) param.thisObject;
                         if (app != null && SYSTEMUI.equals(app.getPackageName())) {
+                            systemUiApp = app;
+                            RemoteSettings.get(app);
+                            installScreenLifecycleHook(app.getClassLoader());
                             registerScreenWatcher(app);
                         }
                     } catch (Throwable t) {
@@ -45,6 +59,32 @@ public final class Entry implements IXposedHookLoadPackage {
             });
         } catch (Throwable t) {
             XposedBridge.log("ScreenFX: hook Application.onCreate failed: " + t);
+        }
+    }
+
+    private static synchronized void installScreenLifecycleHook(ClassLoader cl) {
+        if (lifecycleHooked || cl == null) return;
+        try {
+            Class<?> cls = XposedHelpers.findClassIfExists(CLS_SCREEN_LIFECYCLE, cl);
+            if (cls == null) return;
+            int count = XposedBridge.hookAllMethods(cls, "dispatchScreenTurnedOn", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    try {
+                        Context ctx = systemUiApp;
+                        if (ctx == null) return;
+                        triggerWakeNow(ctx, "ScreenLifecycle");
+                    } catch (Throwable t) {
+                        XposedBridge.log("ScreenFX: dispatchScreenTurnedOn err: " + t);
+                    }
+                }
+            }).size();
+            if (count > 0) {
+                lifecycleHooked = true;
+                XposedBridge.log("ScreenFX: hooked ScreenLifecycle.dispatchScreenTurnedOn (" + count + ")");
+            }
+        } catch (Throwable t) {
+            XposedBridge.log("ScreenFX: hook ScreenLifecycle failed: " + t);
         }
     }
 
@@ -61,25 +101,12 @@ public final class Entry implements IXposedHookLoadPackage {
                 public void onReceive(Context c, Intent intent) {
                     if (intent == null) return;
                     String action = intent.getAction();
-                    boolean isWake;
                     if (Intent.ACTION_SCREEN_ON.equals(action)) {
-                        isWake = true;
+                        scheduleDelayedWake(c);
                     } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
-                        isWake = false;
-                    } else {
-                        return;
+                        cancelPendingWake();
+                        triggerSleepNow(c);
                     }
-
-                    Settings cfg = RemoteSettings.get(c);
-                    if (!cfg.enabled) return;
-                    if (isWake && !cfg.onWake) return;
-
-                    long now = SystemClock.uptimeMillis();
-                    if (now - lastTriggerMs < 220L) return;
-                    lastTriggerMs = now;
-
-                    int dur = isWake ? cfg.durationMs : Math.min(cfg.durationMs, 360);
-                    showOverlay(c, cfg.style, dur, isWake);
                 }
             };
 
@@ -93,6 +120,55 @@ public final class Entry implements IXposedHookLoadPackage {
             registered = false;
             XposedBridge.log("ScreenFX: registerReceiver failed: " + t);
         }
+    }
+
+    private static void scheduleDelayedWake(final Context ctx) {
+        Settings cfg = RemoteSettings.get(ctx);
+        if (!cfg.enabled || !cfg.onWake) return;
+
+        long now = SystemClock.uptimeMillis();
+        if (now - lastWakeTriggerMs < WAKE_DEBOUNCE_MS) return;
+
+        cancelPendingWake();
+        Runnable task = () -> {
+            pendingWakeTask = null;
+            triggerWakeNow(ctx, "ACTION_SCREEN_ON");
+        };
+        pendingWakeTask = task;
+        // 110ms OLED hardware illumination sync so wake animation is visible on S23 OLED
+        MAIN.postDelayed(task, OLED_WAKE_SYNC_DELAY_MS);
+    }
+
+    private static void cancelPendingWake() {
+        Runnable r = pendingWakeTask;
+        if (r != null) {
+            pendingWakeTask = null;
+            MAIN.removeCallbacks(r);
+        }
+    }
+
+    private static void triggerWakeNow(final Context ctx, String source) {
+        cancelPendingWake();
+        Settings cfg = RemoteSettings.get(ctx);
+        if (!cfg.enabled || !cfg.onWake) return;
+
+        long now = SystemClock.uptimeMillis();
+        if (now - lastWakeTriggerMs < WAKE_DEBOUNCE_MS) return;
+        lastWakeTriggerMs = now;
+
+        showOverlay(ctx, cfg.style, cfg.durationMs, true);
+    }
+
+    private static void triggerSleepNow(final Context ctx) {
+        Settings cfg = RemoteSettings.get(ctx);
+        if (!cfg.enabled) return;
+
+        long now = SystemClock.uptimeMillis();
+        if (now - lastSleepTriggerMs < SLEEP_DEBOUNCE_MS) return;
+        lastSleepTriggerMs = now;
+
+        int dur = Math.min(cfg.durationMs, 360);
+        showOverlay(ctx, cfg.style, dur, false);
     }
 
     private static void showOverlay(final Context ctx, final int style, final int durationMs, final boolean isWake) {
@@ -124,7 +200,8 @@ public final class Entry implements IXposedHookLoadPackage {
                 });
                 holder[0] = view;
 
-                int[] types = new int[]{2036, 2017, 2038};
+                // TYPE_NAVIGATION_BAR_PANEL (2024) first — verified above Lockscreen/NotificationShade on One UI 9
+                int[] types = new int[]{2024, 2017, 2036, 2038};
                 boolean added = false;
                 for (int type : types) {
                     try {

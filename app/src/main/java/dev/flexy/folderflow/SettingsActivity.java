@@ -20,9 +20,12 @@ import java.util.List;
 
 public final class SettingsActivity extends Activity {
     private Settings cfg;
+    private final List<View> shapeCards = new ArrayList<>();
+    private final List<TextView> shapeChecks = new ArrayList<>();
     private final List<View> styleCards = new ArrayList<>();
     private final List<TextView> styleChecks = new ArrayList<>();
     private LinearLayout folderPreviewBox;
+    private TextView previewMetaLabel;
 
     private int colorBg;
     private int colorCard;
@@ -48,6 +51,7 @@ public final class SettingsActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(colorBg);
         scroll.setFillViewport(true);
+        scroll.setFitsSystemWindows(true);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -63,13 +67,13 @@ public final class SettingsActivity extends Activity {
         root.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Animations d'ouverture fluides & 3D pour les dossiers One UI Home");
+        subtitle.setText("Formes sur mesure Liquid Glass & animations 3D organiques pour One UI Home");
         subtitle.setTextSize(13);
         subtitle.setTextColor(colorSub);
         subtitle.setPadding(0, dp(4), 0, dp(16));
         root.addView(subtitle);
 
-        // Interactive animated folder preview box
+        // Interactive animated folder preview box (shows BOTH shape & animation)
         LinearLayout previewWrapper = makeCard();
         previewWrapper.setGravity(Gravity.CENTER_HORIZONTAL);
         previewWrapper.setPadding(dp(16), dp(18), dp(16), dp(14));
@@ -78,84 +82,77 @@ public final class SettingsActivity extends Activity {
         stage.setClipChildren(false);
         stage.setClipToPadding(false);
         LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(168));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(184));
         stage.setLayoutParams(stLp);
 
         folderPreviewBox = buildFolderPreviewCard(dark);
-        FrameLayout.LayoutParams fpLp = new FrameLayout.LayoutParams(dp(146), dp(146));
+        FrameLayout.LayoutParams fpLp = new FrameLayout.LayoutParams(dp(156), dp(156));
         fpLp.gravity = Gravity.CENTER;
         folderPreviewBox.setLayoutParams(fpLp);
         stage.addView(folderPreviewBox);
         previewWrapper.addView(stage);
 
+        previewMetaLabel = new TextView(this);
+        previewMetaLabel.setTextSize(12);
+        previewMetaLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        previewMetaLabel.setTextColor(colorAccent);
+        previewMetaLabel.setGravity(Gravity.CENTER);
+        previewMetaLabel.setPadding(0, dp(4), 0, dp(2));
+        previewWrapper.addView(previewMetaLabel);
+
         TextView hint = new TextView(this);
-        hint.setText("Appuie sur le dossier pour tester l'animation d'ouverture");
+        hint.setText("Appuie sur le dossier pour tester la forme et l'animation d'ouverture");
         hint.setTextSize(11);
         hint.setTextColor(colorSub);
         hint.setGravity(Gravity.CENTER);
-        hint.setPadding(0, dp(6), 0, 0);
         previewWrapper.addView(hint);
 
-        previewWrapper.setOnClickListener(v -> FolderFlowHook.animateFolderOpen(folderPreviewBox, cfg));
+        previewWrapper.setOnClickListener(v -> playPreview());
         root.addView(previewWrapper);
 
         // Master toggle
         LinearLayout mainCard = makeCard();
-        mainCard.addView(makeSwitchRow("Activer FolderFlow", "Anime l'ouverture des dossiers sur One UI Home", cfg.enabled, checked -> {
-            cfg.enabled = checked;
-            cfg.save(this);
-        }));
+        mainCard.addView(makeSwitchRow(
+                "Activer FolderFlow",
+                "Applique la forme personnalisée et l'animation sur les dossiers ouverts",
+                cfg.enabled,
+                checked -> {
+                    cfg.enabled = checked;
+                    cfg.save(this);
+                    applyPreviewShapeOnly();
+                }));
         root.addView(mainCard);
 
-        // Styles
+        // Folder Shapes (0..5)
+        root.addView(makeSectionTitle("Forme du dossier"));
+        LinearLayout shapesBox = makeCard();
+        shapesBox.setPadding(dp(10), dp(10), dp(10), dp(10));
+        for (int i = 0; i < Settings.SHAPE_NAMES.length; i++) {
+            final int idx = i;
+            LinearLayout row = buildOptionRow(Settings.SHAPE_NAMES[i], Settings.SHAPE_DESCS[i], shapeCards, shapeChecks);
+            row.setOnClickListener(v -> {
+                cfg.shape = idx;
+                cfg.save(this);
+                refreshShapeSelection();
+                playPreview();
+            });
+            shapesBox.addView(row);
+        }
+        root.addView(shapesBox);
+        refreshShapeSelection();
+
+        // Organic Animation Styles (0..5)
         root.addView(makeSectionTitle("Style d'ouverture de dossier"));
         LinearLayout stylesBox = makeCard();
         stylesBox.setPadding(dp(10), dp(10), dp(10), dp(10));
         for (int i = 0; i < Settings.STYLE_NAMES.length; i++) {
             final int idx = i;
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(14), dp(12), dp(14), dp(12));
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rlp.bottomMargin = dp(6);
-            row.setLayoutParams(rlp);
-
-            LinearLayout textCol = new LinearLayout(this);
-            textCol.setOrientation(LinearLayout.VERTICAL);
-            textCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-            TextView nameTv = new TextView(this);
-            nameTv.setText(Settings.STYLE_NAMES[i]);
-            nameTv.setTextSize(15);
-            nameTv.setTypeface(Typeface.DEFAULT_BOLD);
-            nameTv.setTextColor(colorText);
-            textCol.addView(nameTv);
-
-            TextView descTv = new TextView(this);
-            descTv.setText(Settings.STYLE_DESCS[i]);
-            descTv.setTextSize(12);
-            descTv.setTextColor(colorSub);
-            descTv.setPadding(0, dp(2), dp(8), 0);
-            textCol.addView(descTv);
-
-            TextView check = new TextView(this);
-            check.setText("●");
-            check.setTextSize(18);
-            check.setGravity(Gravity.CENTER);
-
-            row.addView(textCol);
-            row.addView(check);
-
-            styleCards.add(row);
-            styleChecks.add(check);
-
+            LinearLayout row = buildOptionRow(Settings.STYLE_NAMES[i], Settings.STYLE_DESCS[i], styleCards, styleChecks);
             row.setOnClickListener(v -> {
                 cfg.style = idx;
                 cfg.save(this);
                 refreshStyleSelection();
-                FolderFlowHook.animateFolderOpen(folderPreviewBox, cfg);
+                playPreview();
             });
             stylesBox.addView(row);
         }
@@ -189,7 +186,7 @@ public final class SettingsActivity extends Activity {
             }
             @Override public void onStartTrackingTouch(SeekBar sb) {}
             @Override public void onStopTrackingTouch(SeekBar sb) {
-                FolderFlowHook.animateFolderOpen(folderPreviewBox, cfg);
+                playPreview();
             }
         });
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
@@ -220,32 +217,99 @@ public final class SettingsActivity extends Activity {
             }
             @Override public void onStartTrackingTouch(SeekBar sb) {}
             @Override public void onStopTrackingTouch(SeekBar sb) {
-                FolderFlowHook.animateFolderOpen(folderPreviewBox, cfg);
+                playPreview();
             }
         });
         tuningCard.addView(bounceSeek);
         root.addView(tuningCard);
 
         TextView tip = new TextView(this);
-        tip.setText("Active le module dans LSPosed (scope : One UI Home), puis redémarre One UI Home une fois. Les réglages s'appliquent ensuite en direct !");
+        tip.setText("Active le module dans LSPosed (scope : One UI Home), puis redémarre One UI Home une fois. Les formes et animations s'appliquent ensuite en direct !");
         tip.setTextSize(12);
         tip.setTextColor(colorSub);
         tip.setPadding(dp(4), dp(8), dp(4), 0);
         root.addView(tip);
 
         setContentView(scroll);
+
+        // Apply initial shape once laid out
+        folderPreviewBox.post(this::applyPreviewShapeOnly);
+    }
+
+    private void applyPreviewShapeOnly() {
+        updatePreviewMeta();
+        if (folderPreviewBox != null) {
+            FolderFlowHook.applyFolderShape(folderPreviewBox, cfg);
+        }
+    }
+
+    private void playPreview() {
+        updatePreviewMeta();
+        if (folderPreviewBox != null) {
+            FolderFlowHook.applyFolderShape(folderPreviewBox, cfg);
+            FolderFlowHook.animateFolderOpen(folderPreviewBox, cfg);
+        }
+    }
+
+    private void updatePreviewMeta() {
+        if (previewMetaLabel != null) {
+            previewMetaLabel.setText(Settings.SHAPE_NAMES[cfg.shape] + "  •  " + Settings.STYLE_NAMES[cfg.style]);
+        }
+    }
+
+    private LinearLayout buildOptionRow(String name, String desc, List<View> cards, List<TextView> checks) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.bottomMargin = dp(6);
+        row.setLayoutParams(rlp);
+
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        textCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView nameTv = new TextView(this);
+        nameTv.setText(name);
+        nameTv.setTextSize(15);
+        nameTv.setTypeface(Typeface.DEFAULT_BOLD);
+        nameTv.setTextColor(colorText);
+        textCol.addView(nameTv);
+
+        TextView descTv = new TextView(this);
+        descTv.setText(desc);
+        descTv.setTextSize(12);
+        descTv.setTextColor(colorSub);
+        descTv.setPadding(0, dp(2), dp(8), 0);
+        textCol.addView(descTv);
+
+        TextView check = new TextView(this);
+        check.setText("●");
+        check.setTextSize(18);
+        check.setGravity(Gravity.CENTER);
+
+        row.addView(textCol);
+        row.addView(check);
+
+        cards.add(row);
+        checks.add(check);
+        return row;
     }
 
     private LinearLayout buildFolderPreviewCard(boolean dark) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
-        box.setPadding(dp(14), dp(12), dp(14), dp(12));
+        box.setPadding(dp(16), dp(16), dp(16), dp(16));
 
-        GradientDrawable bg = new GradientDrawable();
+        GradientDrawable bg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                dark
+                        ? new int[] { Color.parseColor("#2A3544"), Color.parseColor("#1A222D") }
+                        : new int[] { Color.parseColor("#E8EFF8"), Color.parseColor("#D5E1F0") });
         bg.setCornerRadius(dp(28));
-        bg.setColor(dark ? Color.parseColor("#252D38") : Color.parseColor("#E6ECF4"));
-        bg.setStroke(dp(1), dark ? Color.parseColor("#3B4656") : Color.parseColor("#CBD5E1"));
         box.setBackground(bg);
 
         int[] iconColors = new int[] {
@@ -261,10 +325,10 @@ public final class SettingsActivity extends Activity {
             for (int c = 0; c < 3; c++) {
                 View icon = new View(this);
                 GradientDrawable id = new GradientDrawable();
-                id.setCornerRadius(dp(8));
+                id.setCornerRadius(dp(9));
                 id.setColor(iconColors[r * 3 + c]);
                 icon.setBackground(id);
-                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(26), dp(26));
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(28), dp(28));
                 ilp.setMargins(dp(4), dp(4), dp(4), dp(4));
                 icon.setLayoutParams(ilp);
                 row.addView(icon);
@@ -275,16 +339,24 @@ public final class SettingsActivity extends Activity {
         return box;
     }
 
+    private void refreshShapeSelection() {
+        refreshSelection(shapeCards, shapeChecks, cfg.shape);
+    }
+
     private void refreshStyleSelection() {
-        for (int i = 0; i < styleCards.size(); i++) {
-            boolean sel = (i == cfg.style);
+        refreshSelection(styleCards, styleChecks, cfg.style);
+    }
+
+    private void refreshSelection(List<View> cards, List<TextView> checks, int selectedIdx) {
+        for (int i = 0; i < cards.size(); i++) {
+            boolean sel = (i == selectedIdx);
             GradientDrawable bg = new GradientDrawable();
             bg.setCornerRadius(dp(14));
             bg.setColor(sel ? colorSelected : Color.TRANSPARENT);
             if (sel) bg.setStroke(dp(1), colorAccent);
-            styleCards.get(i).setBackground(bg);
-            styleChecks.get(i).setText(sel ? "●" : "○");
-            styleChecks.get(i).setTextColor(sel ? colorAccent : colorSub);
+            cards.get(i).setBackground(bg);
+            checks.get(i).setText(sel ? "●" : "○");
+            checks.get(i).setTextColor(sel ? colorAccent : colorSub);
         }
     }
 

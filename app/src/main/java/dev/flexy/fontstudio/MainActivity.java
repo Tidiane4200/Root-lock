@@ -122,6 +122,7 @@ public final class MainActivity extends Activity {
     // Header & status views
     private TextView rootPill;
     private TextView activeStatusTv;
+    private TextView diagStatusTv;
 
     // Live preview views
     private TextView previewFontBadge;
@@ -345,6 +346,10 @@ public final class MainActivity extends Activity {
         this.activeStatusTv = makeText("", 12.5f, this.colorSub, false);
         this.activeStatusTv.setPadding(dp(2), dp(8), 0, 0);
         box.addView(this.activeStatusTv);
+
+        this.diagStatusTv = makeText("Diagnostic Root & Montages : vérification…", 11.5f, this.colorSub, false);
+        this.diagStatusTv.setPadding(dp(2), dp(3), 0, 0);
+        box.addView(this.diagStatusTv);
 
         return box;
     }
@@ -690,26 +695,41 @@ public final class MainActivity extends Activity {
 
     private void checkRootAndModuleAsync() {
         this.io.execute(() -> {
-            boolean rootOk = FontApplier.hasRoot();
-            String installed = rootOk ? FontApplier.readInstalledFontName() : null;
-            this.mainHandler.post(() -> {
-                if (rootOk) {
-                    this.rootPill.setText("Root prêt");
-                    this.rootPill.setTextColor(this.colorGreen);
-                    this.rootPill.setBackground(roundRect(this.colorGreenSoft, dp(20), 0, 0));
-
-                    String resolved = (installed != null && !installed.isEmpty()) ? installed : STOCK_LABEL;
-                    this.activeFontName = resolved;
-                    this.prefs.edit().putString(KEY_ACTIVE_FONT, resolved).apply();
-                    refreshActiveStatus();
-                    rebuildFontList();
-                } else {
-                    this.rootPill.setText("Root requis");
-                    this.rootPill.setTextColor(this.colorDanger);
-                    this.rootPill.setBackground(roundRect(this.colorDangerSoft, dp(20), 0, 0));
-                }
-            });
+            FontApplier.DiagnosticInfo diag = FontApplier.checkDiagnostic();
+            this.mainHandler.post(() -> applyDiagnosticToUi(diag));
         });
+    }
+
+    private void applyDiagnosticToUi(FontApplier.DiagnosticInfo diag) {
+        if (diag.hasRoot) {
+            this.rootPill.setText(diag.globalNsActive ? "Root global prêt" : "Root isolé");
+            this.rootPill.setTextColor(diag.globalNsActive ? this.colorGreen : this.colorDanger);
+            this.rootPill.setBackground(roundRect(diag.globalNsActive ? this.colorGreenSoft : this.colorDangerSoft, dp(20), 0, 0));
+
+            String resolved = (diag.installedFontName != null && !diag.installedFontName.isEmpty())
+                    ? diag.installedFontName
+                    : STOCK_LABEL;
+            this.activeFontName = resolved;
+            this.prefs.edit().putString(KEY_ACTIVE_FONT, resolved).apply();
+            refreshActiveStatus();
+            rebuildFontList();
+
+            if (diag.globalNsActive) {
+                this.diagStatusTv.setText("Diagnostic Root & Montages : Namespace global actif ("
+                        + diag.nsMethod + ") · " + diag.mountedCount + " police(s) dans /proc/1/mounts");
+                this.diagStatusTv.setTextColor(diag.mountedCount > 0 ? this.colorGreen : this.colorSub);
+            } else {
+                this.diagStatusTv.setText("Diagnostic Root & Montages : Namespace isolé (su -mm / nsenter inactif) · "
+                        + diag.mountedCount + " dans /proc/1/mounts");
+                this.diagStatusTv.setTextColor(this.colorDanger);
+            }
+        } else {
+            this.rootPill.setText("Root requis");
+            this.rootPill.setTextColor(this.colorDanger);
+            this.rootPill.setBackground(roundRect(this.colorDangerSoft, dp(20), 0, 0));
+            this.diagStatusTv.setText("Diagnostic Root & Montages : Accès root indisponible");
+            this.diagStatusTv.setTextColor(this.colorDanger);
+        }
     }
 
     private void applySelectedFont() {
@@ -736,6 +756,7 @@ public final class MainActivity extends Activity {
                 }
 
                 FontApplier.ApplyResult res = FontApplier.applyFontFile(sourceFile, target.name);
+                FontApplier.DiagnosticInfo diag = FontApplier.checkDiagnostic();
                 if (tmpCache != null) {
                     //noinspection ResultOfMethodCallIgnored
                     tmpCache.delete();
@@ -743,24 +764,19 @@ public final class MainActivity extends Activity {
 
                 this.mainHandler.post(() -> {
                     setBusy(false, null);
+                    applyDiagnosticToUi(diag);
                     if (res.success) {
                         this.activeFontName = target.name;
                         this.prefs.edit().putString(KEY_ACTIVE_FONT, target.name).apply();
                         refreshActiveStatus();
                         rebuildFontList();
 
-                        String msg;
-                        if (res.mountedCount > 0) {
-                            msg = target.name + " est installée (module système persistant) et montée en direct sur "
-                                    + res.mountedCount + " polices système.\n\n"
-                                    + "Les applications déjà ouvertes et l'interface One UI ont besoin d'un rapide Soft Reboot pour l'afficher partout.";
-                        } else {
-                            msg = target.name + " est installée dans /data/adb/modules/fluidlock_font.\n\n"
-                                    + "Un redémarrage (ou Soft Reboot) est nécessaire pour appliquer la police sur tout le système.";
-                        }
+                        String msg = target.name + " est installée (module système persistant) et vérifiée dans /proc/1/mounts sur "
+                                + res.mountedCount + " polices système.\n\n"
+                                + "Effectuez un rapide Soft Reboot pour que Zygote, SystemUI et One UI Home l'affichent partout.";
                         showSoftRebootDialog("Police appliquée !", msg);
                     } else {
-                        showErrorDialog("Échec de l'application", res.error);
+                        showErrorDialog("Échec du montage global", res.error);
                     }
                 });
             } catch (Throwable t) {
@@ -782,8 +798,10 @@ public final class MainActivity extends Activity {
 
         this.io.execute(() -> {
             FontApplier.ApplyResult res = FontApplier.restoreStockFont();
+            FontApplier.DiagnosticInfo diag = FontApplier.checkDiagnostic();
             this.mainHandler.post(() -> {
                 setBusy(false, null);
+                applyDiagnosticToUi(diag);
                 if (res.success) {
                     this.activeFontName = STOCK_LABEL;
                     this.prefs.edit().putString(KEY_ACTIVE_FONT, STOCK_LABEL).apply();

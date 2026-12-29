@@ -18,36 +18,36 @@ public final class Settings {
     public static final String KEY_ICON_FEEDBACK = "icon_feedback";
     public static final String KEY_WINDOW_TRANSITION = "window_transition";
 
-    public static final int STYLE_HYPEROS_SPRING = 0;
-    public static final int STYLE_IOS_FLUID = 1;
-    public static final int STYLE_ULTRA_SNAPPY = 2;
-    public static final int STYLE_CINEMA_FADE = 3;
-    public static final int STYLE_ELASTIC_POP = 4;
-    public static final int STYLE_SLIDE_ZOOM = 5;
+    public static final int STYLE_PORTAL_RIPPLE = 0;
+    public static final int STYLE_VORTEX_BLOOM = 1;
+    public static final int STYLE_WARP_TUNNEL = 2;
+    public static final int STYLE_LIQUID_SPLASH = 3;
+    public static final int STYLE_PRISM_BURST = 4;
+    public static final int STYLE_HYPEROS_KINETIC = 5;
 
     public static final String[] STYLE_NAMES = new String[] {
-            "HyperOS Ressort",
-            "iOS Fluide",
-            "Ultra Snappy",
-            "Cinéma Fondu",
-            "Élastique Pop",
-            "Glissement Zoom"
+            "Portal Ripple",
+            "Vortex Bloom",
+            "Warp Tunnel",
+            "Liquid Splash",
+            "Prism Burst",
+            "HyperOS Kinetic"
     };
 
     public static final String[] STYLE_DESCS = new String[] {
-            "Ressort vif et nerveux avec zoom rapide à l'ouverture",
-            "Zoom soyeux à amortissement critique et fondu délicat",
-            "Décélération ultra-rapide 0.6x sans aucune latence",
-            "Échelle douce et élégante accompagnée d'un fondu profond",
-            "Rebond élastique ludique sur l'icône et la fenêtre lancée",
-            "Subtil glissement vers le haut combiné à un zoom fluide"
+            "Anneau de portail verre chromatique en expansion depuis l'icône",
+            "Pétales lumineux en spirale et floraison d'énergie radiale",
+            "Traînées lumineuses hyper-vitesse convergeant vers l'icône",
+            "Onde de gouttelettes organiques à amortissement ressort",
+            "Rayons géométriques nets et halo prismatique depuis l'icône",
+            "Ressort d'icône nerveux et balayage lumineux verre directionnel"
     };
 
     public boolean enabled = true;
-    public int style = STYLE_HYPEROS_SPRING;
-    public int speedPercent = 80;
-    public int bounce = 45;
-    public int scaleStart = 86;
+    public int style = STYLE_PORTAL_RIPPLE;
+    public int speedPercent = 95;
+    public int bounce = 50;
+    public int scaleStart = 88;
     public boolean iconFeedback = true;
     public boolean windowTransition = true;
 
@@ -55,10 +55,10 @@ public final class Settings {
         Settings s = new Settings();
         if (p == null) return s;
         s.enabled = p.getBoolean(KEY_ENABLED, true);
-        s.style = clamp(p.getInt(KEY_STYLE, STYLE_HYPEROS_SPRING), 0, STYLE_NAMES.length - 1);
-        s.speedPercent = clamp(p.getInt(KEY_SPEED_PERCENT, 80), 40, 160);
-        s.bounce = clamp(p.getInt(KEY_BOUNCE, 45), 0, 100);
-        s.scaleStart = clamp(p.getInt(KEY_SCALE_START, 86), 70, 115);
+        s.style = clamp(p.getInt(KEY_STYLE, STYLE_PORTAL_RIPPLE), 0, STYLE_NAMES.length - 1);
+        s.speedPercent = clamp(p.getInt(KEY_SPEED_PERCENT, 95), 40, 160);
+        s.bounce = clamp(p.getInt(KEY_BOUNCE, 50), 0, 100);
+        s.scaleStart = clamp(p.getInt(KEY_SCALE_START, 88), 70, 115);
         s.iconFeedback = p.getBoolean(KEY_ICON_FEEDBACK, true);
         s.windowTransition = p.getBoolean(KEY_WINDOW_TRANSITION, true);
         return s;
@@ -68,10 +68,10 @@ public final class Settings {
         Settings s = new Settings();
         if (b == null) return s;
         s.enabled = b.getBoolean(KEY_ENABLED, true);
-        s.style = clamp(b.getInt(KEY_STYLE, STYLE_HYPEROS_SPRING), 0, STYLE_NAMES.length - 1);
-        s.speedPercent = clamp(b.getInt(KEY_SPEED_PERCENT, 80), 40, 160);
-        s.bounce = clamp(b.getInt(KEY_BOUNCE, 45), 0, 100);
-        s.scaleStart = clamp(b.getInt(KEY_SCALE_START, 86), 70, 115);
+        s.style = clamp(b.getInt(KEY_STYLE, STYLE_PORTAL_RIPPLE), 0, STYLE_NAMES.length - 1);
+        s.speedPercent = clamp(b.getInt(KEY_SPEED_PERCENT, 95), 40, 160);
+        s.bounce = clamp(b.getInt(KEY_BOUNCE, 50), 0, 100);
+        s.scaleStart = clamp(b.getInt(KEY_SCALE_START, 88), 70, 115);
         s.iconFeedback = b.getBoolean(KEY_ICON_FEEDBACK, true);
         s.windowTransition = b.getBoolean(KEY_WINDOW_TRANSITION, true);
         return s;

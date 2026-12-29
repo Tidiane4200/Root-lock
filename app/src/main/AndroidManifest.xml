@@ -82,11 +82,6 @@
             android:exported="true" />
 
         <provider
-            android:name="dev.flexy.todayflow.SettingsProvider"
-            android:authorities="dev.flexy.fluidlock.todayflow.settings"
-            android:exported="true" />
-
-        <provider
             android:name="dev.flexy.soundfx.SettingsProvider"
             android:authorities="dev.flexy.fluidlock.soundfx.settings"
             android:exported="true" />
@@ -179,11 +174,6 @@
             android:label="HapticFlow" />
 
         <activity
-            android:name="dev.flexy.todayflow.SettingsActivity"
-            android:exported="false"
-            android:label="TodayFlow" />
-
-        <activity
             android:name="dev.flexy.soundfx.SettingsActivity"
             android:exported="false"
             android:label="SoundFX" />
@@ -192,14 +182,6 @@
             android:name="dev.flexy.applaunchfx.SettingsActivity"
             android:exported="false"
             android:label="AppLaunchFX" />
-
-        <activity
-            android:name="dev.flexy.todayflow.TodayActivity"
-            android:exported="true"
-            android:excludeFromRecents="true"
-            android:launchMode="singleTop"
-            android:theme="@style/TodayTranslucentTheme"
-            android:label="Aujourd'hui" />
 
         <activity
             android:name="dev.flexy.fontstudio.MainActivity"

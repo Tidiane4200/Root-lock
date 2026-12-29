@@ -5,9 +5,12 @@ import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
+import android.os.Process;
 import android.os.SystemClock;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 public final class SoundSynth {
     public static final int EVENT_LOCK = 0;
@@ -17,12 +20,29 @@ public final class SoundSynth {
 
     private static final int SAMPLE_RATE = 44100;
     private static final double TWO_PI = 2.0 * Math.PI;
-    private static final long DEBOUNCE_MS = 350L;
+    private static final double HALF_PI = 0.5 * Math.PI;
+    private static final long DEBOUNCE_MS = 320L;
 
     private static final long[] LAST_PLAY_MS = new long[4];
 
+    // Lightweight bounded PCM cache: 5 packs x 4 events (avoids re-synthesis latency)
+    private static final short[][][] PCM_CACHE = new short[Settings.PACK_NAMES.length][4][];
+    private static final int[][] VOL_CACHE = new int[Settings.PACK_NAMES.length][4];
+
     private static final ExecutorService EXEC = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "SoundFX-Synth");
+        Thread t = new Thread(() -> {
+            try {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
+            } catch (Throwable ignored) {
+            }
+            r.run();
+        }, "SoundFX-Synth");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private static final ScheduledExecutorService RELEASE_EXEC = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "SoundFX-Release");
         t.setDaemon(true);
         return t;
     });
@@ -35,16 +55,6 @@ public final class SoundSynth {
         final int safePack = Math.max(0, Math.min(Settings.PACK_NAMES.length - 1, pack));
         final int safeVol = Math.max(10, Math.min(100, volumePercent));
 
-        if (respectSilent && ctx != null) {
-            try {
-                AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
-                if (am != null && am.getRingerMode() != AudioManager.RINGER_MODE_NORMAL) {
-                    return;
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-
         long now = SystemClock.uptimeMillis();
         synchronized (LAST_PLAY_MS) {
             if (now - LAST_PLAY_MS[event] < DEBOUNCE_MS) {
@@ -53,17 +63,45 @@ public final class SoundSynth {
             LAST_PLAY_MS[event] = now;
         }
 
+        final Context appCtx = (ctx != null && ctx.getApplicationContext() != null)
+                ? ctx.getApplicationContext() : ctx;
+
         EXEC.execute(() -> {
             try {
-                double[] wave = synthesize(safePack, event);
-                short[] pcm = renderPcm(wave, safeVol);
-                playPcm(pcm);
+                if (respectSilent && appCtx != null) {
+                    try {
+                        AudioManager am = (AudioManager) appCtx.getSystemService(Context.AUDIO_SERVICE);
+                        if (am != null && am.getRingerMode() != AudioManager.RINGER_MODE_NORMAL) {
+                            return;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+
+                short[] pcm = getOrRenderPcm(safePack, event, safeVol);
+                playPcmAsync(pcm);
             } catch (Throwable ignored) {
             }
         });
     }
 
-    private static void playPcm(short[] pcm) {
+    private static short[] getOrRenderPcm(int pack, int event, int volumePercent) {
+        synchronized (PCM_CACHE) {
+            short[] cached = PCM_CACHE[pack][event];
+            if (cached != null && VOL_CACHE[pack][event] == volumePercent) {
+                return cached;
+            }
+        }
+        double[] wave = synthesize(pack, event);
+        short[] pcm = renderPcm(wave, volumePercent);
+        synchronized (PCM_CACHE) {
+            PCM_CACHE[pack][event] = pcm;
+            VOL_CACHE[pack][event] = volumePercent;
+        }
+        return pcm;
+    }
+
+    private static void playPcmAsync(short[] pcm) {
         if (pcm == null || pcm.length == 0) return;
         int minBytes = AudioTrack.getMinBufferSize(
                 SAMPLE_RATE,
@@ -98,50 +136,66 @@ public final class SoundSynth {
                     .build();
 
             if (track.getState() != AudioTrack.STATE_INITIALIZED) {
+                releaseQuietly(track);
                 return;
             }
 
             track.write(playBuf, 0, playBuf.length);
             track.play();
 
+            final AudioTrack toRelease = track;
             long durationMs = (pcm.length * 1000L) / SAMPLE_RATE;
-            Thread.sleep(durationMs + 70L);
+            RELEASE_EXEC.schedule(() -> releaseQuietly(toRelease), durationMs + 85L, TimeUnit.MILLISECONDS);
         } catch (Throwable ignored) {
-        } finally {
-            if (track != null) {
-                try {
-                    track.stop();
-                } catch (Throwable ignored) {
-                }
-                try {
-                    track.release();
-                } catch (Throwable ignored) {
-                }
-            }
+            releaseQuietly(track);
+        }
+    }
+
+    private static void releaseQuietly(AudioTrack track) {
+        if (track == null) return;
+        try {
+            track.stop();
+        } catch (Throwable ignored) {
+        }
+        try {
+            track.release();
+        } catch (Throwable ignored) {
         }
     }
 
     private static short[] renderPcm(double[] buf, int volumePercent) {
         int n = buf.length;
-        // Edge de-click fade (2 ms in, 6 ms out)
-        int fadeIn = Math.min(n / 4, (int) (SAMPLE_RATE * 0.002));
-        int fadeOut = Math.min(n / 3, (int) (SAMPLE_RATE * 0.006));
+        // Gentle DC blocker (1-pole high-pass ~18 Hz) to eliminate any sub-sonic offset pop
+        double prevIn = 0.0;
+        double prevOut = 0.0;
+        double rDc = 0.9974;
+        for (int i = 0; i < n; i++) {
+            double x = buf[i];
+            double y = x - prevIn + rDc * prevOut;
+            prevIn = x;
+            prevOut = y;
+            buf[i] = y;
+        }
+
+        // Cosine-squared edge de-click fade (2.5 ms in, 12 ms out)
+        int fadeIn = Math.min(n / 4, (int) (SAMPLE_RATE * 0.0025));
+        int fadeOut = Math.min(n / 3, (int) (SAMPLE_RATE * 0.012));
         for (int i = 0; i < fadeIn; i++) {
-            double g = 0.5 - 0.5 * Math.cos(Math.PI * i / fadeIn);
-            buf[i] *= g;
+            double s = Math.sin(HALF_PI * i / fadeIn);
+            buf[i] *= s * s;
         }
         for (int i = 0; i < fadeOut; i++) {
             int idx = n - 1 - i;
-            double g = 0.5 - 0.5 * Math.cos(Math.PI * i / fadeOut);
-            buf[idx] *= g;
+            double s = Math.sin(HALF_PI * i / fadeOut);
+            buf[idx] *= s * s;
         }
 
-        // Perceptual volume curve + soft clip via tanh
-        double vol = Math.pow(volumePercent / 100.0, 1.45);
+        // Perceptual loudness curve + warm tanh soft limiter
+        double vol = Math.pow(volumePercent / 100.0, 1.42);
         short[] out = new short[n];
         for (int i = 0; i < n; i++) {
-            double s = Math.tanh(buf[i] * 1.15) * vol;
-            int val = (int) Math.round(s * 30500.0);
+            double s = Math.tanh(buf[i] * 1.12) * vol;
+            int val = (int) Math.round(s * 30400.0);
             if (val > Short.MAX_VALUE) val = Short.MAX_VALUE;
             else if (val < Short.MIN_VALUE) val = Short.MIN_VALUE;
             out[i] = (short) val;
@@ -166,322 +220,504 @@ public final class SoundSynth {
         }
     }
 
-    // ==================== PACK 0: APPLE iOS ====================
+    // =========================================================================
+    // PACK 0: APPLE iOS — Sculpted studio glass, warm Rhodes body & precision SLR shutter
+    // =========================================================================
     private static double[] synthIos(int event) {
         switch (event) {
             case EVENT_LOCK: {
-                // Crisp warm glass lock click
-                double[] b = allocMs(85);
-                addTone(b, 0, 55, 1480, 0.52, 0.001, 0.012);
-                addTone(b, 0, 40, 2960, 0.24, 0.001, 0.008);
-                addTone(b, 2, 60, 640, 0.36, 0.001, 0.015);
-                addFilteredNoise(b, 0, 14, 0.32, 0.35, 0.003, 101L);
+                // Warm studio glass-and-chassis lock click (tactile, refined, zero harshness)
+                double[] b = allocMs(110);
+                // Warm damped low-end body thump
+                addBodyResonance(b, 0, 52, 540.0, 290.0, 0.34, 0.0012, 0.014);
+                // 5-partial damped crystal glass modal click
+                addModalResonator(b, 0, 82, 1460.0,
+                        new double[] { 1.0, 1.98, 2.86, 4.12, 5.48 },
+                        new double[] { 0.44, 0.24, 0.14, 0.07, 0.03 },
+                        new double[] { 0.016, 0.011, 0.007, 0.005, 0.003 },
+                        0.0010, 0.0015);
+                // Delicate air/felt transient kiss
+                addBandpassTransient(b, 0, 16, 3200.0, 2.2, 0.24, 0.0008, 0.004, 101L);
+                applyMicroRoom(b, 0.10);
                 return b;
             }
             case EVENT_UNLOCK: {
-                // Soft upward harmonic chord (C5 -> E5 -> G5)
-                double[] b = allocMs(270);
-                addBellTone(b, 0, 210, 523.25, 0.34, 0.006, 0.085);
-                addBellTone(b, 28, 220, 659.25, 0.34, 0.006, 0.095);
-                addBellTone(b, 56, 210, 783.99, 0.38, 0.006, 0.105);
+                // Silky upward studio glass-harp triad (C5 -> E5 -> G5 + airy octave shimmer)
+                double[] b = allocMs(360);
+                double[] ratios = new double[] { 1.0, 2.002, 3.008, 4.02, 5.85 };
+                double[] amps   = new double[] { 0.34, 0.15, 0.075, 0.035, 0.018 };
+                double[] decs   = new double[] { 0.115, 0.070, 0.042, 0.025, 0.014 };
+                addModalResonator(b, 0, 260, 523.25, ratios, amps, decs, 0.006, 0.0025);
+                addModalResonator(b, 30, 270, 659.25, ratios, amps, decs, 0.006, 0.0025);
+                addModalResonator(b, 62, 285, 783.99, ratios, amps, decs, 0.007, 0.0030);
+                // Warm sub-body + breathy air shimmer
+                addBodyResonance(b, 0, 160, 261.63, 261.63, 0.14, 0.010, 0.075);
+                addBandpassTransient(b, 0, 45, 4200.0, 1.8, 0.07, 0.008, 0.016, 111L);
+                applyMicroRoom(b, 0.18);
                 return b;
             }
             case EVENT_CHARGE: {
-                // Classic warm 2-note charge chime (F5+C5 -> A5+F5)
-                double[] b = allocMs(500);
-                addWarmPiano(b, 0, 260, 523.25, 0.28, 0.005, 0.11);
-                addWarmPiano(b, 0, 260, 698.46, 0.42, 0.005, 0.12);
-                addWarmPiano(b, 118, 370, 698.46, 0.30, 0.005, 0.17);
-                addWarmPiano(b, 118, 370, 880.00, 0.48, 0.005, 0.19);
+                // Iconic warm Rhodes / acoustic bell 2-stage bloom (F5+C5 -> A5+F5+C6)
+                double[] b = allocMs(620);
+                double[] ratios = new double[] { 1.0, 2.001, 3.004, 4.015, 5.03, 0.50 };
+                double[] amps1  = new double[] { 0.34, 0.16, 0.07, 0.035, 0.016, 0.09 };
+                double[] decs1  = new double[] { 0.14, 0.085, 0.048, 0.028, 0.016, 0.11 };
+                double[] amps2  = new double[] { 0.38, 0.18, 0.085, 0.042, 0.020, 0.10 };
+                double[] decs2  = new double[] { 0.22, 0.135, 0.075, 0.042, 0.024, 0.16 };
+
+                addModalResonator(b, 0, 310, 523.25, ratios, amps1, decs1, 0.005, 0.0020);
+                addModalResonator(b, 4, 320, 698.46, ratios, amps1, decs1, 0.005, 0.0022);
+                addBandpassTransient(b, 0, 22, 2400.0, 1.6, 0.10, 0.002, 0.007, 121L);
+
+                addModalResonator(b, 120, 470, 698.46, ratios, amps2, decs2, 0.006, 0.0022);
+                addModalResonator(b, 124, 480, 880.00, ratios, amps2, decs2, 0.006, 0.0028);
+                // Delicate crystalline harmonic tail
+                addHarmonicTail(b, 130, 460, 1396.91, 0.065, 0.022, 0.19);
+                addBandpassTransient(b, 120, 26, 2800.0, 1.8, 0.11, 0.002, 0.008, 122L);
+                applyMicroRoom(b, 0.22);
                 return b;
             }
             default: {
-                // Crisp mechanical camera shutter (2-stage blade click)
-                double[] b = allocMs(135);
-                addFilteredNoise(b, 0, 22, 0.55, 0.55, 0.006, 202L);
-                addSweep(b, 0, 20, 2100, 820, 0.36, 0.001, 0.007);
-                addFilteredNoise(b, 48, 34, 0.48, 0.42, 0.009, 303L);
-                addSweep(b, 48, 28, 1450, 520, 0.32, 0.001, 0.009);
+                // Studio dual-curtain mechanical SLR camera shutter
+                double[] b = allocMs(160);
+                // First curtain release: metallic leaf + damped mirror body
+                addBandpassTransient(b, 0, 24, 3600.0, 1.5, 0.44, 0.0007, 0.006, 202L);
+                addBandpassTransient(b, 2, 18, 1450.0, 2.4, 0.28, 0.0008, 0.005, 203L);
+                addBodyResonance(b, 0, 28, 920.0, 320.0, 0.30, 0.0009, 0.007);
+                addModalResonator(b, 0, 34, 2150.0,
+                        new double[] { 1.0, 1.63, 2.41, 3.35 },
+                        new double[] { 0.16, 0.10, 0.07, 0.04 },
+                        new double[] { 0.007, 0.005, 0.004, 0.003 },
+                        0.0006, 0.0);
+                // Second curtain close (48ms later): softer, deeper settle
+                addBandpassTransient(b, 48, 36, 2700.0, 1.4, 0.38, 0.0008, 0.009, 303L);
+                addBodyResonance(b, 48, 42, 680.0, 210.0, 0.28, 0.0010, 0.011);
+                addModalResonator(b, 48, 46, 1520.0,
+                        new double[] { 1.0, 1.72, 2.58, 3.74 },
+                        new double[] { 0.14, 0.08, 0.05, 0.03 },
+                        new double[] { 0.009, 0.006, 0.004, 0.003 },
+                        0.0007, 0.0);
+                applyMicroRoom(b, 0.08);
                 return b;
             }
         }
     }
 
-    // ==================== PACK 1: NOTHING OS ====================
+    // =========================================================================
+    // PACK 1: NOTHING OS — Tactile ceramic/dot-matrix micro-percussion & clean FM
+    // =========================================================================
     private static double[] synthNothing(int event) {
         switch (event) {
             case EVENT_LOCK: {
-                // Minimalist percussive dot-matrix click
-                double[] b = allocMs(65);
-                addSweep(b, 0, 24, 1650, 410, 0.58, 0.0008, 0.007);
-                addFilteredNoise(b, 0, 8, 0.28, 0.72, 0.002, 404L);
+                // Crisp tactile ceramic dot-matrix click
+                double[] b = allocMs(85);
+                addBodyResonance(b, 0, 28, 1380.0, 340.0, 0.44, 0.0007, 0.0075);
+                addModalResonator(b, 0, 48, 2240.0,
+                        new double[] { 1.0, 1.58, 2.42, 3.61 },
+                        new double[] { 0.24, 0.16, 0.09, 0.04 },
+                        new double[] { 0.009, 0.006, 0.004, 0.0025 },
+                        0.0006, 0.0);
+                addBandpassTransient(b, 0, 10, 5200.0, 2.6, 0.26, 0.0005, 0.0025, 404L);
                 return b;
             }
             case EVENT_UNLOCK: {
-                // Dry micro-synth 2-step blip
-                double[] b = allocMs(175);
-                addSoftSquare(b, 0, 48, 880.0, 0.36, 0.002, 0.018);
-                addSoftSquare(b, 50, 85, 1318.5, 0.42, 0.002, 0.032);
+                // Minimalist 2-step ceramic-wood micro-blip (A5 -> E6)
+                double[] b = allocMs(215);
+                double[] ratios = new double[] { 1.0, 2.0, 2.98, 4.15 };
+                double[] amps   = new double[] { 0.36, 0.14, 0.08, 0.03 };
+                double[] decs   = new double[] { 0.024, 0.015, 0.009, 0.005 };
+                addModalResonator(b, 0, 68, 880.0, ratios, amps, decs, 0.0012, 0.0);
+                addBandpassTransient(b, 0, 10, 4400.0, 2.8, 0.15, 0.0006, 0.003, 414L);
+
+                double[] decs2  = new double[] { 0.042, 0.024, 0.014, 0.008 };
+                addModalResonator(b, 52, 130, 1318.51, ratios, amps, decs2, 0.0012, 0.001);
+                addBandpassTransient(b, 52, 12, 5000.0, 2.8, 0.16, 0.0006, 0.003, 415L);
+                applyMicroRoom(b, 0.08);
                 return b;
             }
             case EVENT_CHARGE: {
-                // Resonant retro charge ping (3-step dot-matrix arpeggio)
-                double[] b = allocMs(400);
-                addFmTone(b, 0, 110, 659.25, 2.5, 1.4, 0.32, 0.002, 0.038);
-                addFmTone(b, 58, 130, 987.77, 2.5, 1.2, 0.36, 0.002, 0.048);
-                addFmTone(b, 116, 260, 1318.5, 2.5, 1.0, 0.44, 0.002, 0.110);
+                // Sculpted 3-step dot-matrix metallic ping arpeggio (E5 -> B5 -> E6)
+                double[] b = allocMs(480);
+                addBodyResonance(b, 0, 180, 329.63, 329.63, 0.14, 0.004, 0.055);
+                addOrganicFmBell(b, 0, 130, 659.25, 2.0, 1.35, 0.30, 0.0018, 0.042);
+                addBandpassTransient(b, 0, 10, 4600.0, 2.5, 0.14, 0.0006, 0.003, 421L);
+
+                addOrganicFmBell(b, 62, 160, 987.77, 2.0, 1.15, 0.34, 0.0018, 0.056);
+                addBandpassTransient(b, 62, 10, 5100.0, 2.5, 0.14, 0.0006, 0.003, 422L);
+
+                addOrganicFmBell(b, 124, 320, 1318.51, 2.0, 0.95, 0.40, 0.0020, 0.125);
+                addHarmonicTail(b, 130, 310, 1975.53, 0.07, 0.015, 0.120);
+                addBandpassTransient(b, 124, 12, 5400.0, 2.5, 0.15, 0.0006, 0.003, 423L);
+                applyMicroRoom(b, 0.14);
                 return b;
             }
             default: {
-                // Digital shutter
-                double[] b = allocMs(115);
-                addSweep(b, 0, 16, 2600, 1500, 0.42, 0.0008, 0.005);
-                addFilteredNoise(b, 0, 12, 0.38, 0.78, 0.004, 505L);
-                addSweep(b, 42, 22, 1950, 980, 0.38, 0.0008, 0.007);
-                addFilteredNoise(b, 42, 16, 0.28, 0.70, 0.005, 606L);
+                // Precision mechanical-digital dot shutter
+                double[] b = allocMs(135);
+                addBodyResonance(b, 0, 20, 2400.0, 1180.0, 0.34, 0.0007, 0.0055);
+                addBandpassTransient(b, 0, 14, 5800.0, 2.4, 0.32, 0.0006, 0.004, 505L);
+
+                addBodyResonance(b, 42, 28, 1780.0, 760.0, 0.32, 0.0007, 0.0075);
+                addModalResonator(b, 42, 50, 2640.0,
+                        new double[] { 1.0, 1.76, 2.84, 4.12 },
+                        new double[] { 0.18, 0.10, 0.06, 0.03 },
+                        new double[] { 0.010, 0.007, 0.004, 0.003 },
+                        0.0006, 0.0);
+                addBandpassTransient(b, 42, 16, 4600.0, 2.2, 0.24, 0.0006, 0.005, 606L);
                 return b;
             }
         }
     }
 
-    // ==================== PACK 2: GOOGLE PIXEL ====================
+    // =========================================================================
+    // PACK 2: GOOGLE PIXEL — Organic rosewood marimba, felt mallets & lush bloom
+    // =========================================================================
     private static double[] synthPixel(int event) {
+        // Rosewood marimba modal profile: fundamental, warm body 2nd, woody 4th (3.98), bright 9.2x
+        double[] marimbaRatios = new double[] { 1.0, 2.005, 3.98, 6.24, 9.18 };
         switch (event) {
             case EVENT_LOCK: {
-                // Warm marimba/wood pluck
-                double[] b = allocMs(105);
-                addMarimba(b, 0, 95, 440.0, 0.56, 0.002, 0.024);
-                addTone(b, 0, 30, 220.0, 0.25, 0.001, 0.010);
+                // Warm felt-mallet rosewood marimba tap (A4)
+                double[] b = allocMs(135);
+                addBodyResonance(b, 0, 65, 220.0, 198.0, 0.24, 0.0018, 0.018);
+                addModalResonator(b, 0, 118, 440.0, marimbaRatios,
+                        new double[] { 0.50, 0.11, 0.22, 0.05, 0.025 },
+                        new double[] { 0.032, 0.018, 0.010, 0.006, 0.0035 },
+                        0.0022, 0.0012);
+                addBandpassTransient(b, 0, 14, 1650.0, 1.9, 0.18, 0.0010, 0.004, 701L);
+                applyMicroRoom(b, 0.12);
                 return b;
             }
             case EVENT_UNLOCK: {
-                // Airy 2-tone marimba rise (D5 -> A5)
-                double[] b = allocMs(255);
-                addMarimba(b, 0, 140, 587.33, 0.42, 0.003, 0.045);
-                addMarimba(b, 65, 180, 880.00, 0.48, 0.003, 0.068);
+                // Airy ascending marimba fifth (D5 -> A5) with soft felt attack
+                double[] b = allocMs(320);
+                double[] amps = new double[] { 0.42, 0.10, 0.20, 0.05, 0.022 };
+                double[] dec1 = new double[] { 0.058, 0.030, 0.016, 0.009, 0.005 };
+                double[] dec2 = new double[] { 0.088, 0.044, 0.022, 0.012, 0.007 };
+                addBodyResonance(b, 0, 110, 293.66, 293.66, 0.14, 0.004, 0.040);
+                addModalResonator(b, 0, 185, 587.33, marimbaRatios, amps, dec1, 0.0028, 0.0015);
+                addBandpassTransient(b, 0, 16, 1800.0, 1.8, 0.13, 0.0012, 0.005, 702L);
+
+                addModalResonator(b, 66, 235, 880.00, marimbaRatios, amps, dec2, 0.0028, 0.0018);
+                addBandpassTransient(b, 66, 16, 2100.0, 1.8, 0.13, 0.0012, 0.005, 703L);
+                addHarmonicTail(b, 75, 220, 1760.0, 0.05, 0.018, 0.095);
+                applyMicroRoom(b, 0.18);
                 return b;
             }
             case EVENT_CHARGE: {
-                // Soft harmonic charge bloom (G4 -> B4 -> D5 -> G5)
-                double[] b = allocMs(520);
-                addWarmPiano(b, 0, 320, 392.00, 0.28, 0.010, 0.14);
-                addWarmPiano(b, 55, 340, 493.88, 0.30, 0.010, 0.15);
-                addWarmPiano(b, 110, 360, 587.33, 0.34, 0.010, 0.16);
-                addBellTone(b, 165, 345, 783.99, 0.38, 0.012, 0.17);
+                // Lush organic G-major9 harp-marimba charge bloom (G4 -> B4 -> D5 -> A5 -> G5)
+                double[] b = allocMs(640);
+                double[] warmRatios = new double[] { 1.0, 2.002, 3.005, 3.99, 5.02 };
+                double[] warmAmps   = new double[] { 0.28, 0.12, 0.06, 0.032, 0.015 };
+                double[] warmDecs   = new double[] { 0.17, 0.10, 0.055, 0.032, 0.018 };
+
+                addBodyResonance(b, 0, 260, 196.00, 196.00, 0.16, 0.016, 0.135);
+                addModalResonator(b, 0, 380, 392.00, warmRatios, warmAmps, warmDecs, 0.009, 0.0020);
+                addModalResonator(b, 55, 400, 493.88, warmRatios, warmAmps, warmDecs, 0.009, 0.0022);
+                addModalResonator(b, 112, 420, 587.33, warmRatios, warmAmps, warmDecs, 0.009, 0.0024);
+                addModalResonator(b, 168, 450, 783.99,
+                        new double[] { 1.0, 2.002, 2.996, 4.02, 5.45 },
+                        new double[] { 0.34, 0.16, 0.08, 0.04, 0.022 },
+                        new double[] { 0.23, 0.14, 0.08, 0.045, 0.024 },
+                        0.010, 0.0030);
+                addHarmonicTail(b, 185, 430, 1174.66, 0.065, 0.025, 0.21);
+                addBandpassTransient(b, 0, 32, 2200.0, 1.5, 0.08, 0.006, 0.014, 704L);
+                applyMicroRoom(b, 0.24);
                 return b;
             }
             default: {
-                // Gentle tap shutter
-                double[] b = allocMs(110);
-                addMarimba(b, 0, 45, 740.0, 0.42, 0.001, 0.012);
-                addFilteredNoise(b, 0, 14, 0.22, 0.32, 0.004, 707L);
-                addMarimba(b, 38, 55, 587.33, 0.34, 0.001, 0.016);
+                // Soft tactile wooden-tap camera shutter
+                double[] b = allocMs(135);
+                addModalResonator(b, 0, 56, 740.0, marimbaRatios,
+                        new double[] { 0.38, 0.10, 0.18, 0.05, 0.02 },
+                        new double[] { 0.015, 0.009, 0.006, 0.004, 0.002 },
+                        0.0012, 0.0);
+                addBandpassTransient(b, 0, 16, 2300.0, 1.7, 0.22, 0.0008, 0.005, 707L);
+
+                addModalResonator(b, 40, 74, 587.33, marimbaRatios,
+                        new double[] { 0.32, 0.09, 0.14, 0.04, 0.015 },
+                        new double[] { 0.020, 0.012, 0.007, 0.004, 0.002 },
+                        0.0012, 0.0);
+                addBandpassTransient(b, 40, 18, 1750.0, 1.8, 0.16, 0.0009, 0.006, 708L);
+                applyMicroRoom(b, 0.10);
                 return b;
             }
         }
     }
 
-    // ==================== PACK 3: CYBER SCI-FI ====================
+    // =========================================================================
+    // PACK 3: CYBER SCI-FI — Crystalline glassy FM, harmonic sweeps & plasma sub
+    // =========================================================================
     private static double[] synthCyber(int event) {
         switch (event) {
             case EVENT_LOCK: {
-                // Crystalline FM chime
-                double[] b = allocMs(140);
-                addFmTone(b, 0, 130, 1174.66, 2.75, 2.2, 0.48, 0.002, 0.036);
-                addSweep(b, 0, 55, 1800, 900, 0.18, 0.002, 0.020);
+                // Crystalline glassy FM chime with soft downward photonic settle
+                double[] b = allocMs(185);
+                addOrganicFmBell(b, 0, 165, 1174.66, 2.756, 1.9, 0.38, 0.0022, 0.046);
+                addModalResonator(b, 0, 150, 1174.66,
+                        new double[] { 1.0, 2.32, 3.86, 5.42 },
+                        new double[] { 0.20, 0.10, 0.05, 0.025 },
+                        new double[] { 0.045, 0.028, 0.016, 0.010 },
+                        0.0020, 0.0030);
+                addBodyResonance(b, 0, 70, 880.0, 440.0, 0.16, 0.0025, 0.022);
+                addBandpassTransient(b, 0, 18, 6200.0, 2.4, 0.14, 0.0012, 0.006, 801L);
+                applyMicroRoom(b, 0.18);
                 return b;
             }
             case EVENT_UNLOCK: {
-                // Shimmering harmonic sweep
-                double[] b = allocMs(310);
-                addSweep(b, 0, 190, 440.0, 1318.5, 0.32, 0.008, 0.090);
-                addFmTone(b, 40, 250, 1318.5, 2.0, 1.5, 0.34, 0.008, 0.110);
-                addTone(b, 75, 225, 1760.0, 0.24, 0.010, 0.105);
+                // Shimmering harmonic crystal sweep (A4 -> E6 + glistening overtone halo)
+                double[] b = allocMs(380);
+                addSweep(b, 0, 210, 440.0, 1318.51, 0.24, 0.010, 0.105);
+                addOrganicFmBell(b, 38, 300, 1318.51, 2.0, 1.4, 0.32, 0.008, 0.125);
+                addModalResonator(b, 72, 285, 1760.0,
+                        new double[] { 1.0, 1.50, 2.38, 3.51 },
+                        new double[] { 0.20, 0.11, 0.06, 0.03 },
+                        new double[] { 0.12, 0.085, 0.050, 0.030 },
+                        0.012, 0.0035);
+                addBandpassTransient(b, 0, 65, 4800.0, 2.0, 0.09, 0.012, 0.024, 802L);
+                applyMicroRoom(b, 0.24);
                 return b;
             }
             case EVENT_CHARGE: {
-                // Plasma power-up arpeggio (C5 -> G5 -> B5 -> E6 + rising sub hum)
-                double[] b = allocMs(540);
-                addSweep(b, 0, 340, 130.81, 261.63, 0.24, 0.020, 0.180);
-                addFmTone(b, 0, 150, 523.25, 2.0, 1.8, 0.30, 0.004, 0.055);
-                addFmTone(b, 58, 170, 783.99, 2.0, 1.6, 0.34, 0.004, 0.065);
-                addFmTone(b, 116, 210, 987.77, 2.0, 1.4, 0.36, 0.004, 0.085);
-                addFmTone(b, 174, 350, 1318.5, 2.5, 1.2, 0.42, 0.005, 0.155);
+                // Plasma harmonic power-up arpeggio (C5 -> G5 -> B5 -> E6 + warm sub swell)
+                double[] b = allocMs(640);
+                addSweep(b, 0, 390, 130.81, 261.63, 0.22, 0.025, 0.210);
+                addOrganicFmBell(b, 0, 170, 523.25, 2.0, 1.6, 0.26, 0.004, 0.065);
+                addOrganicFmBell(b, 58, 195, 783.99, 2.0, 1.4, 0.30, 0.004, 0.078);
+                addOrganicFmBell(b, 118, 240, 987.77, 2.0, 1.2, 0.32, 0.005, 0.098);
+                addOrganicFmBell(b, 178, 430, 1318.51, 2.5, 1.1, 0.36, 0.006, 0.180);
+                addHarmonicTail(b, 190, 420, 1975.53, 0.075, 0.024, 0.200);
+                addBandpassTransient(b, 0, 55, 5200.0, 2.2, 0.08, 0.010, 0.022, 803L);
+                applyMicroRoom(b, 0.25);
                 return b;
             }
             default: {
-                // Laser pulse shutter
-                double[] b = allocMs(145);
-                addSweep(b, 0, 50, 3200.0, 620.0, 0.44, 0.001, 0.016);
-                addFilteredNoise(b, 0, 12, 0.24, 0.80, 0.003, 808L);
-                addFmTone(b, 48, 90, 1864.66, 2.5, 1.6, 0.36, 0.002, 0.028);
+                // Clean photonic pulse shutter
+                double[] b = allocMs(170);
+                addSweep(b, 0, 52, 3100.0, 640.0, 0.34, 0.0012, 0.018);
+                addBandpassTransient(b, 0, 16, 6400.0, 2.6, 0.24, 0.0008, 0.005, 808L);
+                addOrganicFmBell(b, 46, 112, 1864.66, 2.5, 1.5, 0.32, 0.0020, 0.034);
+                addBodyResonance(b, 46, 48, 520.0, 260.0, 0.16, 0.0015, 0.014);
+                applyMicroRoom(b, 0.16);
                 return b;
             }
         }
     }
 
-    // ==================== PACK 4: ZEN BOIS & VERRE ====================
+    // =========================================================================
+    // PACK 4: ZEN BOIS & VERRE — Hand-carved kalimba, bamboo & singing crystal glass
+    // =========================================================================
     private static double[] synthZen(int event) {
+        // Wooden kalimba tine modal ratios (warm fundamental + characteristic 2.756 & 5.404 partials)
+        double[] kalimbaRatios = new double[] { 1.0, 1.996, 2.756, 5.404, 8.93 };
+        // Singing crystal glass bowl modal ratios (pure + shimmering inharmonic upper partials)
+        double[] glassRatios   = new double[] { 1.0, 2.318, 3.854, 5.44, 7.12 };
         switch (event) {
             case EVENT_LOCK: {
-                // Organic wooden kalimba tap (G4)
-                double[] b = allocMs(135);
-                addKalimba(b, 0, 125, 392.00, 0.50, 0.003, 0.036);
+                // Organic wooden kalimba pluck (G4) with warm box resonance
+                double[] b = allocMs(170);
+                addBodyResonance(b, 0, 80, 196.00, 184.0, 0.22, 0.003, 0.028);
+                addModalResonator(b, 0, 155, 392.00, kalimbaRatios,
+                        new double[] { 0.44, 0.10, 0.18, 0.065, 0.025 },
+                        new double[] { 0.048, 0.028, 0.016, 0.009, 0.005 },
+                        0.0032, 0.0018);
+                addBandpassTransient(b, 0, 16, 1350.0, 1.7, 0.14, 0.0015, 0.005, 901L);
+                applyMicroRoom(b, 0.16);
                 return b;
             }
             case EVENT_UNLOCK: {
-                // Kalimba + delicate glass bell (G4 + D5 -> A5)
-                double[] b = allocMs(340);
-                addKalimba(b, 0, 210, 392.00, 0.34, 0.005, 0.085);
-                addKalimba(b, 20, 220, 587.33, 0.36, 0.005, 0.095);
-                addGlassBell(b, 85, 245, 880.00, 0.32, 0.008, 0.125);
+                // Serene kalimba fifth + delicate singing crystal glass overtone (G4 + D5 -> A5)
+                double[] b = allocMs(420);
+                double[] kAmps = new double[] { 0.34, 0.08, 0.14, 0.05, 0.02 };
+                double[] kDecs = new double[] { 0.105, 0.055, 0.032, 0.016, 0.009 };
+                addBodyResonance(b, 0, 180, 196.00, 196.00, 0.14, 0.008, 0.080);
+                addModalResonator(b, 0, 260, 392.00, kalimbaRatios, kAmps, kDecs, 0.0055, 0.0020);
+                addModalResonator(b, 26, 280, 587.33, kalimbaRatios, kAmps, kDecs, 0.0055, 0.0022);
+
+                addModalResonator(b, 86, 320, 880.00, glassRatios,
+                        new double[] { 0.30, 0.12, 0.065, 0.032, 0.016 },
+                        new double[] { 0.155, 0.092, 0.054, 0.030, 0.016 },
+                        0.010, 0.0038);
+                addBandpassTransient(b, 86, 38, 3400.0, 2.0, 0.06, 0.008, 0.016, 902L);
+                applyMicroRoom(b, 0.24);
                 return b;
             }
             case EVENT_CHARGE: {
-                // Serene kalimba + singing glass bell bloom (C5 -> D5 -> G5)
-                double[] b = allocMs(580);
-                addKalimba(b, 0, 360, 523.25, 0.32, 0.008, 0.16);
-                addKalimba(b, 85, 380, 587.33, 0.32, 0.008, 0.17);
-                addGlassBell(b, 170, 400, 783.99, 0.34, 0.014, 0.21);
-                addTone(b, 170, 400, 787.50, 0.14, 0.020, 0.21); // gentle singing bowl shimmer
+                // Meditative kalimba & singing crystal bowl bloom (C5 -> D5 -> G5 with gentle beating)
+                double[] b = allocMs(680);
+                double[] kAmps = new double[] { 0.30, 0.08, 0.13, 0.045, 0.018 };
+                double[] kDecs = new double[] { 0.185, 0.100, 0.055, 0.028, 0.014 };
+                addBodyResonance(b, 0, 280, 261.63, 261.63, 0.15, 0.018, 0.150);
+                addModalResonator(b, 0, 420, 523.25, kalimbaRatios, kAmps, kDecs, 0.008, 0.0022);
+                addModalResonator(b, 86, 440, 587.33, kalimbaRatios, kAmps, kDecs, 0.008, 0.0024);
+
+                addModalResonator(b, 172, 490, 783.99, glassRatios,
+                        new double[] { 0.34, 0.14, 0.075, 0.038, 0.020 },
+                        new double[] { 0.250, 0.155, 0.092, 0.052, 0.028 },
+                        0.016, 0.0042);
+                // Singing bowl slow organic beating pair (+2.6 Hz)
+                addHarmonicTail(b, 176, 480, 786.60, 0.13, 0.028, 0.245);
+                addBandpassTransient(b, 172, 48, 3100.0, 1.9, 0.06, 0.012, 0.020, 903L);
+                applyMicroRoom(b, 0.28);
                 return b;
             }
             default: {
-                // Whisper-soft bamboo click + glass tick
-                double[] b = allocMs(125);
-                addTone(b, 0, 38, 640.0, 0.36, 0.001, 0.011);
-                addTone(b, 0, 25, 1280.0, 0.20, 0.001, 0.007);
-                addFilteredNoise(b, 0, 10, 0.16, 0.25, 0.003, 909L);
-                addGlassBell(b, 46, 72, 1396.91, 0.26, 0.002, 0.022);
+                // Whisper-soft hollow bamboo click + delicate glass-rim tick
+                double[] b = allocMs(155);
+                addBodyResonance(b, 0, 46, 620.0, 480.0, 0.28, 0.0014, 0.013);
+                addModalResonator(b, 0, 62, 640.0,
+                        new double[] { 1.0, 2.04, 3.18, 4.72 },
+                        new double[] { 0.24, 0.14, 0.07, 0.03 },
+                        new double[] { 0.014, 0.009, 0.006, 0.004 },
+                        0.0012, 0.0);
+                addBandpassTransient(b, 0, 12, 1900.0, 2.1, 0.15, 0.0008, 0.004, 909L);
+
+                addModalResonator(b, 46, 102, 1396.91, glassRatios,
+                        new double[] { 0.24, 0.10, 0.055, 0.025, 0.012 },
+                        new double[] { 0.028, 0.018, 0.011, 0.006, 0.004 },
+                        0.0022, 0.0025);
+                applyMicroRoom(b, 0.16);
                 return b;
             }
         }
     }
 
-    // ==================== SYNTHESIS PRIMITIVES ====================
+    // =========================================================================
+    // MULTI-LAYERED ORGANIC SYNTHESIS PRIMITIVES
+    // =========================================================================
 
     private static double[] allocMs(int ms) {
         return new double[(int) ((SAMPLE_RATE * (long) ms) / 1000L)];
     }
 
-    private static void addTone(double[] buf, int startMs, int durMs, double freq,
-                                double amp, double attackSec, double decaySec) {
+    /**
+     * Physically inspired modal resonator: 4-6 tuned harmonic/inharmonic partials,
+     * each with its own exponential decay, cosine-squared click-free attack, and
+     * optional organic beating detune on the fundamental/2nd partial.
+     */
+    private static void addModalResonator(double[] buf, int startMs, int durMs, double baseFreq,
+                                          double[] ratios, double[] amps, double[] decays,
+                                          double attackSec, double beatingRatio) {
         int start = (int) ((SAMPLE_RATE * (long) startMs) / 1000L);
         int len = (int) ((SAMPLE_RATE * (long) durMs) / 1000L);
         int end = Math.min(buf.length, start + len);
-        for (int i = start; i < end; i++) {
-            double t = (i - start) / (double) SAMPLE_RATE;
-            double env = expEnv(t, attackSec, decaySec);
-            buf[i] += Math.sin(TWO_PI * freq * t) * amp * env;
+        int modes = Math.min(ratios.length, Math.min(amps.length, decays.length));
+
+        for (int m = 0; m < modes; m++) {
+            double f = baseFreq * ratios[m];
+            if (f >= SAMPLE_RATE * 0.45) continue; // strict Nyquist guard (zero aliasing)
+            double a = amps[m];
+            double dec = Math.max(0.0015, decays[m]);
+            // Higher partials bloom slightly faster for natural acoustic snap
+            double att = Math.max(0.0005, attackSec * (m == 0 ? 1.0 : (0.75 / Math.sqrt(m + 1.0))));
+            double omega = TWO_PI * f / SAMPLE_RATE;
+            double omegaBeat = (beatingRatio > 0.0 && m < 2) ? TWO_PI * (f * (1.0 + beatingRatio)) / SAMPLE_RATE : 0.0;
+            double phase = 0.0;
+            double phaseBeat = 0.0;
+
+            for (int i = start; i < end; i++) {
+                double t = (i - start) / (double) SAMPLE_RATE;
+                double env = smoothEnv(t, att, dec);
+                double s = Math.sin(phase);
+                if (omegaBeat > 0.0) {
+                    s = 0.78 * s + 0.22 * Math.sin(phaseBeat);
+                    phaseBeat += omegaBeat;
+                }
+                phase += omega;
+                buf[i] += s * a * env;
+            }
         }
     }
 
-    private static void addBellTone(double[] buf, int startMs, int durMs, double freq,
-                                    double amp, double attackSec, double decaySec) {
+    /**
+     * Warm low-end Helmholtz / wooden-box / chassis body resonance with smooth pitch drop.
+     */
+    private static void addBodyResonance(double[] buf, int startMs, int durMs,
+                                         double fStart, double fEnd, double amp,
+                                         double attackSec, double decaySec) {
         int start = (int) ((SAMPLE_RATE * (long) startMs) / 1000L);
         int len = (int) ((SAMPLE_RATE * (long) durMs) / 1000L);
         int end = Math.min(buf.length, start + len);
+        double pitchTau = Math.max(0.004, decaySec * 0.55);
+        double phase = 0.0;
         for (int i = start; i < end; i++) {
             double t = (i - start) / (double) SAMPLE_RATE;
-            double e1 = expEnv(t, attackSec, decaySec);
-            double e2 = expEnv(t, attackSec, decaySec * 0.45);
-            double s = Math.sin(TWO_PI * freq * t) * e1
-                    + 0.22 * Math.sin(TWO_PI * (freq * 2.0) * t) * e2
-                    + 0.08 * Math.sin(TWO_PI * (freq * 3.0) * t) * e2;
-            buf[i] += s * amp;
+            double f = fEnd + (fStart - fEnd) * Math.exp(-t / pitchTau);
+            phase += TWO_PI * f / SAMPLE_RATE;
+            double env = smoothEnv(t, attackSec, decaySec);
+            buf[i] += Math.sin(phase) * amp * env;
         }
     }
 
-    private static void addWarmPiano(double[] buf, int startMs, int durMs, double freq,
-                                     double amp, double attackSec, double decaySec) {
+    /**
+     * State-variable 2-pole resonant bandpass noise burst for organic breath, felt mallet,
+     * air-kiss, wood tap, or mechanical shutter transients.
+     */
+    private static void addBandpassTransient(double[] buf, int startMs, int durMs,
+                                             double centerHz, double q, double amp,
+                                             double attackSec, double decaySec, long seed) {
         int start = (int) ((SAMPLE_RATE * (long) startMs) / 1000L);
         int len = (int) ((SAMPLE_RATE * (long) durMs) / 1000L);
         int end = Math.min(buf.length, start + len);
+        long state = seed ^ 0x5DEECE66DL;
+
+        double clampedHz = Math.max(180.0, Math.min(SAMPLE_RATE * 0.38, centerHz));
+        double f = 2.0 * Math.sin(Math.PI * clampedHz / SAMPLE_RATE);
+        double damp = 1.0 / Math.max(0.7, q);
+        double low = 0.0;
+        double band = 0.0;
+
         for (int i = start; i < end; i++) {
             double t = (i - start) / (double) SAMPLE_RATE;
-            double e1 = expEnv(t, attackSec, decaySec);
-            double e2 = expEnv(t, attackSec, decaySec * 0.55);
-            double e3 = expEnv(t, attackSec, decaySec * 0.25);
-            double s = Math.sin(TWO_PI * freq * t) * e1
-                    + 0.30 * Math.sin(TWO_PI * (freq * 2.0) * t) * e2
-                    + 0.10 * Math.sin(TWO_PI * (freq * 3.0) * t) * e3;
-            buf[i] += s * amp;
+            state = state * 6364136223846793005L + 1442695040888963407L;
+            double white = ((state >>> 33) / (double) Integer.MAX_VALUE) * 2.0 - 1.0;
+
+            low += f * band;
+            double high = white - low - damp * band;
+            band += f * high;
+
+            double env = smoothEnv(t, attackSec, decaySec);
+            buf[i] += band * amp * env;
         }
     }
 
-    private static void addMarimba(double[] buf, int startMs, int durMs, double freq,
-                                   double amp, double attackSec, double decaySec) {
-        int start = (int) ((SAMPLE_RATE * (long) startMs) / 1000L);
-        int len = (int) ((SAMPLE_RATE * (long) durMs) / 1000L);
-        int end = Math.min(buf.length, start + len);
-        for (int i = start; i < end; i++) {
-            double t = (i - start) / (double) SAMPLE_RATE;
-            double e1 = expEnv(t, attackSec, decaySec);
-            double e4 = expEnv(t, attackSec * 0.5, decaySec * 0.22);
-            double s = Math.sin(TWO_PI * freq * t) * e1
-                    + 0.26 * Math.sin(TWO_PI * (freq * 3.98) * t) * e4;
-            buf[i] += s * amp;
-        }
-    }
-
-    private static void addKalimba(double[] buf, int startMs, int durMs, double freq,
-                                   double amp, double attackSec, double decaySec) {
-        int start = (int) ((SAMPLE_RATE * (long) startMs) / 1000L);
-        int len = (int) ((SAMPLE_RATE * (long) durMs) / 1000L);
-        int end = Math.min(buf.length, start + len);
-        for (int i = start; i < end; i++) {
-            double t = (i - start) / (double) SAMPLE_RATE;
-            double e1 = expEnv(t, attackSec, decaySec);
-            double e2 = expEnv(t, attackSec, decaySec * 0.30);
-            double s = Math.sin(TWO_PI * freq * t) * e1
-                    + 0.20 * Math.sin(TWO_PI * (freq * 2.76) * t) * e2;
-            buf[i] += s * amp;
-        }
-    }
-
-    private static void addGlassBell(double[] buf, int startMs, int durMs, double freq,
-                                     double amp, double attackSec, double decaySec) {
-        int start = (int) ((SAMPLE_RATE * (long) startMs) / 1000L);
-        int len = (int) ((SAMPLE_RATE * (long) durMs) / 1000L);
-        int end = Math.min(buf.length, start + len);
-        for (int i = start; i < end; i++) {
-            double t = (i - start) / (double) SAMPLE_RATE;
-            double e1 = expEnv(t, attackSec, decaySec);
-            double e2 = expEnv(t, attackSec, decaySec * 0.50);
-            double s = Math.sin(TWO_PI * freq * t) * e1
-                    + 0.16 * Math.sin(TWO_PI * (freq * 2.41) * t) * e2;
-            buf[i] += s * amp;
-        }
-    }
-
-    private static void addSoftSquare(double[] buf, int startMs, int durMs, double freq,
-                                      double amp, double attackSec, double decaySec) {
-        int start = (int) ((SAMPLE_RATE * (long) startMs) / 1000L);
-        int len = (int) ((SAMPLE_RATE * (long) durMs) / 1000L);
-        int end = Math.min(buf.length, start + len);
-        for (int i = start; i < end; i++) {
-            double t = (i - start) / (double) SAMPLE_RATE;
-            double env = expEnv(t, attackSec, decaySec);
-            // Band-limited warm square (odd harmonics 1, 3, 5)
-            double s = Math.sin(TWO_PI * freq * t)
-                    + 0.28 * Math.sin(TWO_PI * freq * 3.0 * t)
-                    + 0.10 * Math.sin(TWO_PI * freq * 5.0 * t);
-            buf[i] += s * 0.85 * amp * env;
-        }
-    }
-
-    private static void addFmTone(double[] buf, int startMs, int durMs, double carrierFreq,
-                                  double modRatio, double modIndex, double amp,
-                                  double attackSec, double decaySec) {
+    /**
+     * Organic FM bell with decaying modulation index and soft secondary shimmer partial.
+     */
+    private static void addOrganicFmBell(double[] buf, int startMs, int durMs, double carrierFreq,
+                                         double modRatio, double modIndex, double amp,
+                                         double attackSec, double decaySec) {
         int start = (int) ((SAMPLE_RATE * (long) startMs) / 1000L);
         int len = (int) ((SAMPLE_RATE * (long) durMs) / 1000L);
         int end = Math.min(buf.length, start + len);
         double modFreq = carrierFreq * modRatio;
+        double shimmerFreq = carrierFreq * 2.003;
         for (int i = start; i < end; i++) {
             double t = (i - start) / (double) SAMPLE_RATE;
-            double env = expEnv(t, attackSec, decaySec);
-            double idx = modIndex * Math.exp(-t / Math.max(0.005, decaySec * 0.55));
+            double env = smoothEnv(t, attackSec, decaySec);
+            double idx = modIndex * Math.exp(-t / Math.max(0.006, decaySec * 0.48));
             double s = Math.sin(TWO_PI * carrierFreq * t + idx * Math.sin(TWO_PI * modFreq * t));
+            if (shimmerFreq < SAMPLE_RATE * 0.45) {
+                s += 0.14 * Math.sin(TWO_PI * shimmerFreq * t) * Math.exp(-t / Math.max(0.005, decaySec * 0.65));
+            }
+            buf[i] += s * amp * env;
+        }
+    }
+
+    /**
+     * Gentle airy harmonic tail with slow cosine-squared swell and long silky decay.
+     */
+    private static void addHarmonicTail(double[] buf, int startMs, int durMs, double freq,
+                                        double amp, double attackSec, double decaySec) {
+        if (freq >= SAMPLE_RATE * 0.45) return;
+        int start = (int) ((SAMPLE_RATE * (long) startMs) / 1000L);
+        int len = (int) ((SAMPLE_RATE * (long) durMs) / 1000L);
+        int end = Math.min(buf.length, start + len);
+        for (int i = start; i < end; i++) {
+            double t = (i - start) / (double) SAMPLE_RATE;
+            double env = smoothEnv(t, attackSec, decaySec);
+            double s = 0.82 * Math.sin(TWO_PI * freq * t)
+                    + 0.18 * Math.sin(TWO_PI * (freq * 1.004) * t);
             buf[i] += s * amp * env;
         }
     }
@@ -498,34 +734,46 @@ public final class SoundSynth {
             double u = Math.min(1.0, t / durSec);
             double freq = fStart * Math.pow(fEnd / fStart, u);
             phase += TWO_PI * freq / SAMPLE_RATE;
-            double env = expEnv(t, attackSec, decaySec);
+            double env = smoothEnv(t, attackSec, decaySec);
             buf[i] += Math.sin(phase) * amp * env;
         }
     }
 
-    private static void addFilteredNoise(double[] buf, int startMs, int durMs, double amp,
-                                         double brightness, double decaySec, long seed) {
-        int start = (int) ((SAMPLE_RATE * (long) startMs) / 1000L);
-        int len = (int) ((SAMPLE_RATE * (long) durMs) / 1000L);
-        int end = Math.min(buf.length, start + len);
-        long state = seed ^ 0x5DEECE66DL;
+    /**
+     * Subtle studio early-reflection acoustic warmth (3 prime-ms damped taps, zero metallic ringing).
+     */
+    private static void applyMicroRoom(double[] buf, double wet) {
+        if (wet <= 0.001 || buf.length < 1600) return;
+        int n = buf.length;
+        int d1 = (int) (SAMPLE_RATE * 0.0113); // 11.3 ms
+        int d2 = (int) (SAMPLE_RATE * 0.0197); // 19.7 ms
+        int d3 = (int) (SAMPLE_RATE * 0.0311); // 31.1 ms
+        double[] copy = new double[n];
+        System.arraycopy(buf, 0, copy, 0, n);
+
         double lp = 0.0;
-        double prev = 0.0;
-        double alpha = Math.max(0.08, Math.min(0.95, brightness));
-        for (int i = start; i < end; i++) {
-            double t = (i - start) / (double) SAMPLE_RATE;
-            state = state * 6364136223846793005L + 1442695040888963407L;
-            double white = ((state >> 33) / (double) Integer.MAX_VALUE) * 2.0 - 1.0;
-            lp = lp + alpha * (white - lp);
-            double hp = lp - 0.72 * prev;
-            prev = lp;
-            double env = expEnv(t, 0.0007, decaySec);
-            buf[i] += hp * amp * env;
+        for (int i = 0; i < n; i++) {
+            double refl = 0.0;
+            if (i >= d1) refl += copy[i - d1] * 0.52;
+            if (i >= d2) refl += copy[i - d2] * 0.34;
+            if (i >= d3) refl += copy[i - d3] * 0.22;
+            // Warm low-pass damping on room reflections
+            lp += 0.36 * (refl - lp);
+            buf[i] += lp * wet;
         }
     }
 
-    private static double expEnv(double t, double attackSec, double decaySec) {
-        double att = attackSec <= 0.0 ? 1.0 : Math.min(1.0, t / attackSec);
+    /**
+     * Click-free envelope: cosine-squared attack ramp * smooth exponential decay.
+     */
+    private static double smoothEnv(double t, double attackSec, double decaySec) {
+        double att;
+        if (attackSec <= 0.0 || t >= attackSec) {
+            att = 1.0;
+        } else {
+            double s = Math.sin(HALF_PI * (t / attackSec));
+            att = s * s;
+        }
         return att * Math.exp(-t / Math.max(0.001, decaySec));
     }
 }

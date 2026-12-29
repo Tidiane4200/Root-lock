@@ -43,15 +43,35 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
     private final Path path = new Path();
     private final Path boltPath = new Path();
 
-    // Deterministic particle attributes (zero per-frame Random allocations)
+    // Real per-frame damped spring physics (position + velocity + inertia)
+    private final Spring heroSpring = new Spring();
+    private final Spring boltSpring = new Spring();
+    private final Spring gaugeSpring = new Spring();
+    private boolean exitSpringTriggered = false;
+
+    // Physical wind-drifted particle state with inertia, drag & 2-step trails (zero per-frame alloc)
+    private final float[] px = new float[PARTICLE_COUNT];
+    private final float[] py = new float[PARTICLE_COUNT];
+    private final float[] prevX = new float[PARTICLE_COUNT];
+    private final float[] prevY = new float[PARTICLE_COUNT];
+    private final float[] prev2X = new float[PARTICLE_COUNT];
+    private final float[] prev2Y = new float[PARTICLE_COUNT];
+    private final float[] pvx = new float[PARTICLE_COUNT];
+    private final float[] pvy = new float[PARTICLE_COUNT];
+    private final float[] pLife = new float[PARTICLE_COUNT];
+    private final float[] pMaxLife = new float[PARTICLE_COUNT];
+    private final float[] pSize = new float[PARTICLE_COUNT];
+    private final float[] pDepth = new float[PARTICLE_COUNT];
     private final float[] pPhase = new float[PARTICLE_COUNT];
     private final float[] pSpeed = new float[PARTICLE_COUNT];
     private final float[] pSpread = new float[PARTICLE_COUNT];
-    private final float[] pSize = new float[PARTICLE_COUNT];
     private final float[] pAngle = new float[PARTICLE_COUNT];
-    private final float[] pDepth = new float[PARTICLE_COUNT];
+    private boolean particlesSeeded = false;
+    private int rngSeed;
 
     private long startMs = 0L;
+    private long lastFrameNs = 0L;
+    private float elapsedSec = 0f;
     private boolean running = false;
     private boolean dismissed = false;
 
@@ -89,36 +109,57 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
             textPaint.setFontFeatureSettings("tnum");
         }
 
-        pctSignPaint.setColor(Color.argb(230, 235, 245, 255));
+        pctSignPaint.setColor(Color.argb(232, 236, 246, 255));
         pctSignPaint.setTypeface(medTf);
         pctSignPaint.setTextAlign(Paint.Align.LEFT);
 
-        subTextPaint.setColor(Color.argb(230, 238, 244, 255));
+        subTextPaint.setColor(Color.argb(232, 238, 244, 255));
         subTextPaint.setTypeface(medTf);
         subTextPaint.setTextAlign(Paint.Align.CENTER);
         if (Build.VERSION.SDK_INT >= 21) {
             subTextPaint.setLetterSpacing(0.03f);
         }
 
-        initParticles();
+        this.rngSeed = 0x5F3759DF ^ (style * 997) ^ (wireless ? 0x1337 : 0x7331);
+        initParticleAttributes();
+        resetSprings();
     }
 
-    private void initParticles() {
-        int seed = 0x5F3759DF ^ (style * 997) ^ (wireless ? 0x1337 : 0x7331);
+    private void resetSprings() {
+        exitSpringTriggered = false;
+        // Organic underdamped hero spring: purposeful lift with silky inertia & gentle settle
+        heroSpring.reset(0f, 1.8f, 1f, 165f, 16.5f);
+        // Livelier bolt spring for tactile spark pop
+        boltSpring.reset(0f, 2.4f, 1f, 235f, 17.5f);
+        // Critically-ish smooth gauge spring for percentage & progress ring inertia
+        gaugeSpring.reset(0f, 0f, 1f, 68f, 15.2f);
+    }
+
+    private void initParticleAttributes() {
+        int s = rngSeed;
         for (int i = 0; i < PARTICLE_COUNT; i++) {
-            seed = nextRand(seed);
-            pPhase[i] = (seed & 0xFFFF) / 65536f;
-            seed = nextRand(seed);
-            pSpeed[i] = 0.55f + ((seed & 0xFFFF) / 65536f) * 1.15f;
-            seed = nextRand(seed);
-            pSpread[i] = ((seed & 0xFFFF) / 65536f) * 2f - 1f; // -1..1
-            seed = nextRand(seed);
-            pSize[i] = 1.4f + ((seed & 0xFFFF) / 65536f) * 3.4f;
-            seed = nextRand(seed);
-            pAngle[i] = ((seed & 0xFFFF) / 65536f) * 360f;
-            seed = nextRand(seed);
-            pDepth[i] = 0.25f + ((seed & 0xFFFF) / 65536f) * 0.75f;
+            s = nextRand(s);
+            pPhase[i] = (s & 0xFFFF) / 65536f;
+            s = nextRand(s);
+            pSpeed[i] = 0.55f + ((s & 0xFFFF) / 65536f) * 1.15f;
+            s = nextRand(s);
+            pSpread[i] = ((s & 0xFFFF) / 65536f) * 2f - 1f;
+            s = nextRand(s);
+            pSize[i] = 1.4f + ((s & 0xFFFF) / 65536f) * 3.2f;
+            s = nextRand(s);
+            pAngle[i] = ((s & 0xFFFF) / 65536f) * 360f;
+            s = nextRand(s);
+            pDepth[i] = 0.25f + ((s & 0xFFFF) / 65536f) * 0.75f;
+            s = nextRand(s);
+            pMaxLife[i] = 1.15f + ((s & 0xFFFF) / 65536f) * 1.45f;
+            pLife[i] = pPhase[i] * pMaxLife[i];
         }
+        rngSeed = s;
+    }
+
+    private float nextRand01() {
+        rngSeed = nextRand(rngSeed);
+        return (rngSeed & 0xFFFF) / 65536f;
     }
 
     private static int nextRand(int s) {
@@ -151,7 +192,12 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
     public void start() {
         if (running) return;
         running = true;
+        dismissed = false;
+        particlesSeeded = false;
         startMs = SystemClock.uptimeMillis();
+        lastFrameNs = 0L;
+        elapsedSec = 0f;
+        resetSprings();
         Choreographer.getInstance().postFrameCallback(this);
     }
 
@@ -190,19 +236,221 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
     @Override
     public void doFrame(long frameTimeNanos) {
         if (!running || dismissed) return;
+        if (lastFrameNs == 0L) {
+            lastFrameNs = frameTimeNanos;
+        }
+        float dt = (frameTimeNanos - lastFrameNs) / 1_000_000_000f;
+        lastFrameNs = frameTimeNanos;
+        dt = Math.max(0.001f, Math.min(0.033f, dt));
+
         long elapsed = SystemClock.uptimeMillis() - startMs;
         if (elapsed >= durationMs) {
             dismissNow();
             return;
         }
+
+        elapsedSec = elapsed / 1000f;
+        float progress = clamp01(elapsed / (float) durationMs);
+
+        // Smooth physical exit recoil near end of animation (zero abrupt pop)
+        if (!exitSpringTriggered && progress > 0.82f) {
+            exitSpringTriggered = true;
+            heroSpring.setTarget(0.86f, 65f, 15.0f);
+        }
+
+        heroSpring.step(dt);
+        boltSpring.step(dt);
+        gaugeSpring.step(dt);
+
+        int w = getWidth();
+        int h = getHeight();
+        if (w > 0 && h > 0) {
+            float d = getResources().getDisplayMetrics().density;
+            stepParticles(dt, elapsedSec, w, h, d);
+        }
+
         invalidate();
         Choreographer.getInstance().postFrameCallback(this);
     }
 
-    // --- Math & Color Helpers ---
+    // =========================================================================
+    // PHYSICAL WIND-DRIFTED PARTICLE SIMULATION (INERTIA + DRAG + TRAILS)
+    // =========================================================================
+
+    private void seedParticles(int w, int h, float d) {
+        float cx = w * 0.5f;
+        float cy = wireless ? h * 0.48f : h * 0.56f;
+        float portY = h - 10f * d;
+
+        for (int i = 0; i < PARTICLE_COUNT; i++) {
+            respawnParticle(i, cx, cy, portY, w, h, d, true);
+        }
+        particlesSeeded = true;
+    }
+
+    private void respawnParticle(int i, float cx, float cy, float portY, int w, int h, float d, boolean prewarm) {
+        pMaxLife[i] = 1.10f + nextRand01() * 1.45f;
+        pLife[i] = prewarm ? nextRand01() * pMaxLife[i] : 0f;
+
+        if (wireless) {
+            double ang = nextRand01() * Math.PI * 2.0;
+            float r = (128f + nextRand01() * 78f) * d;
+            px[i] = cx + (float) Math.cos(ang) * r;
+            py[i] = cy + (float) Math.sin(ang) * r;
+            // Tangential orbital velocity + gentle inward drift
+            float tangSpd = (45f + pSpeed[i] * 55f) * d;
+            pvx[i] = -(float) Math.sin(ang) * tangSpd - (float) Math.cos(ang) * 28f * d;
+            pvy[i] = (float) Math.cos(ang) * tangSpd - (float) Math.sin(ang) * 28f * d;
+        } else {
+            // Wired: originate naturally from the bottom USB-C port region
+            float spreadX = (nextRand01() * 2f - 1f) * 34f * d;
+            px[i] = cx + spreadX;
+            py[i] = portY - (prewarm ? nextRand01() * (h * 0.36f) : nextRand01() * 14f * d);
+            pvx[i] = spreadX * 0.65f + (nextRand01() * 2f - 1f) * 18f * d;
+            pvy[i] = -(115f + pSpeed[i] * 145f) * d;
+        }
+
+        prevX[i] = px[i];
+        prevY[i] = py[i];
+        prev2X[i] = px[i];
+        prev2Y[i] = py[i];
+    }
+
+    private void stepParticles(float dt, float sec, int w, int h, float d) {
+        if (!particlesSeeded) {
+            seedParticles(w, h, d);
+        }
+        float cx = w * 0.5f;
+        float cy = wireless ? h * 0.48f : h * 0.56f;
+        float portY = h - 10f * d;
+        float dragFactor = (float) Math.exp(-1.15f * dt);
+
+        for (int i = 0; i < PARTICLE_COUNT; i++) {
+            pLife[i] += dt;
+            if (pLife[i] >= pMaxLife[i]) {
+                respawnParticle(i, cx, cy, portY, w, h, d, false);
+                continue;
+            }
+
+            // Shift 2-segment trail history
+            prev2X[i] = prevX[i];
+            prev2Y[i] = prevY[i];
+            prevX[i] = px[i];
+            prevY[i] = py[i];
+
+            if (wireless) {
+                float dx = px[i] - cx;
+                float dy = py[i] - cy;
+                float dist = (float) Math.hypot(dx, dy) + 0.001f;
+                float nx = dx / dist;
+                float ny = dy / dist;
+
+                // Soft centripetal pull + swirling curl breeze
+                float pull = (style == Settings.PAIR_WARP ? 210f : 95f) * d;
+                float swirl = (style == Settings.PAIR_PLASMA || style == Settings.PAIR_HYPEROS ? 115f : 58f) * d;
+                float wind = (float) Math.sin(sec * 2.1f + pPhase[i] * 6.28f) * 26f * d;
+
+                pvx[i] += (-nx * pull - ny * swirl + wind) * dt;
+                pvy[i] += (-ny * pull + nx * swirl - wind * 0.6f) * dt;
+                pvx[i] *= dragFactor;
+                pvy[i] *= dragFactor;
+            } else {
+                // Multi-octave organic wind-curl field + gentle upward buoyancy
+                float windX = ((float) Math.sin(py[i] * 0.012f + sec * 2.4f + pPhase[i] * 6.28f)
+                        + 0.5f * (float) Math.cos(py[i] * 0.025f - sec * 1.7f + i)) * 62f * d;
+                float buoyancy = -(92f + pDepth[i] * 75f) * d;
+                // Gentle horizontal attraction back toward center conduit for focused styles
+                float centerPull = (style == Settings.PAIR_HYPEROS || style == Settings.PAIR_PLASMA)
+                        ? (cx - px[i]) * 1.35f : (cx - px[i]) * 0.18f;
+
+                pvx[i] += (windX + centerPull) * dt;
+                pvy[i] += buoyancy * dt;
+                pvx[i] *= dragFactor;
+                pvy[i] *= (float) Math.exp(-0.55f * dt);
+            }
+
+            px[i] += pvx[i] * dt;
+            py[i] += pvy[i] * dt;
+        }
+    }
+
+    /**
+     * Draws wind-drifted physical particles with variable-opacity tapered inertia trails.
+     */
+    private void drawDriftedParticles(Canvas c, int count, float d, float env, float alphaScale) {
+        int limit = Math.min(PARTICLE_COUNT, count);
+        for (int i = 0; i < limit; i++) {
+            float u = clamp01(pLife[i] / Math.max(0.01f, pMaxLife[i]));
+            float lifeEnv = (float) Math.pow(Math.sin(u * Math.PI), 1.35);
+            float alpha = lifeEnv * (0.45f + 0.55f * pDepth[i]) * alphaScale * env;
+            if (alpha <= 0.01f) continue;
+
+            int col = (i % 4 == 0) ? Color.WHITE : (i % 3 == 0 ? hotColor : (i % 2 == 0 ? primaryColor : secondaryColor));
+            float r = pSize[i] * (0.52f + 0.35f * pDepth[i]) * d;
+
+            // Tapered 2-segment inertia trail
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setShader(null);
+
+            paint.setStrokeWidth(r * 0.72f);
+            paint.setColor(withAlpha(col, alpha * 0.24f));
+            c.drawLine(prev2X[i], prev2Y[i], prevX[i], prevY[i], paint);
+
+            paint.setStrokeWidth(r * 1.15f);
+            paint.setColor(withAlpha(col, alpha * 0.56f));
+            c.drawLine(prevX[i], prevY[i], px[i], py[i], paint);
+
+            // Soft luminous particle head
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(withAlpha(col, alpha * 0.94f));
+            c.drawCircle(px[i], py[i], r, paint);
+        }
+    }
+
+    // =========================================================================
+    // PHYSICS, MATH & ORGANIC CURVE HELPERS
+    // =========================================================================
+
+    private static final class Spring {
+        float pos;
+        float vel;
+        float target;
+        float stiffness;
+        float damping;
+
+        void reset(float pos, float vel, float target, float stiffness, float damping) {
+            this.pos = pos;
+            this.vel = vel;
+            this.target = target;
+            this.stiffness = stiffness;
+            this.damping = damping;
+        }
+
+        void setTarget(float target, float stiffness, float damping) {
+            this.target = target;
+            this.stiffness = stiffness;
+            this.damping = damping;
+        }
+
+        void step(float dt) {
+            int sub = 2;
+            float h = dt / sub;
+            for (int i = 0; i < sub; i++) {
+                float force = -stiffness * (pos - target) - damping * vel;
+                vel += force * h;
+                pos += vel * h;
+            }
+        }
+    }
 
     private static float clamp01(float x) {
         return Math.max(0f, Math.min(1f, x));
+    }
+
+    private static float smootherstep(float e0, float e1, float x) {
+        float t = clamp01((x - e0) / Math.max(0.0001f, e1 - e0));
+        return t * t * t * (t * (t * 6f - 15f) + 10f);
     }
 
     private static float easeOutCubic(float x) {
@@ -211,23 +459,12 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         return 1f - inv * inv * inv;
     }
 
-    private static float easeOutQuint(float x) {
-        float t = clamp01(x);
-        float inv = 1f - t;
-        return 1f - inv * inv * inv * inv * inv;
-    }
-
-    private static float easeOutBack(float x) {
-        float t = clamp01(x);
-        float c1 = 1.45f;
-        float c3 = c1 + 1f;
-        float u = t - 1f;
-        return 1f + c3 * u * u * u + c1 * u * u;
-    }
-
-    private static float smoothstep(float e0, float e1, float x) {
-        float t = clamp01((x - e0) / (e1 - e0));
-        return t * t * (3f - 2f * t);
+    /**
+     * Soft bioluminescent breathing oscillator using two incommensurate harmonics.
+     */
+    private static float bioBreath(float sec, float phaseOffset) {
+        return 0.62f * (float) Math.sin(sec * 2.15f + phaseOffset)
+                + 0.38f * (float) Math.sin(sec * 3.47f + phaseOffset * 1.7f + 1.1f);
     }
 
     private static int withAlpha(int color, float alpha01) {
@@ -244,8 +481,8 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         return Color.rgb(r, g, b);
     }
 
-    private int displayLevel(float p) {
-        float countP = easeOutQuint(p / 0.36f);
+    private int displayLevel() {
+        float countP = clamp01(gaugeSpring.pos);
         int start = Math.max(0, level - Math.min(level, 18));
         return Math.min(level, start + Math.round((level - start) * countP));
     }
@@ -258,18 +495,20 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
 
         long elapsed = SystemClock.uptimeMillis() - startMs;
         float progress = clamp01(elapsed / (float) durationMs);
-        float sec = elapsed / 1000f;
+        float sec = elapsedSec;
         float d = getResources().getDisplayMetrics().density;
 
-        float envIn = easeOutCubic(progress / 0.13f);
-        float envOut = progress > 0.83f ? 1f - easeOutCubic((progress - 0.83f) / 0.17f) : 1f;
+        // Velvety C2 quintic smootherstep entry & exit envelopes (zero abrupt pops)
+        float envIn = smootherstep(0f, 0.16f, progress);
+        float envOut = 1f - smootherstep(0.79f, 1.0f, progress);
         float env = envIn * envOut;
+        if (env <= 0.002f) return;
 
         float cx = w * 0.5f;
         float cy = wireless ? h * 0.48f : h * 0.56f;
 
         if (dimBg) {
-            drawCinematicBackdrop(canvas, w, h, cx, wireless ? cy : h, env);
+            drawCinematicBackdrop(canvas, w, h, cx, wireless ? cy : h, sec, env);
         }
 
         if (wireless) {
@@ -279,14 +518,14 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         }
     }
 
-    private void drawCinematicBackdrop(Canvas c, int w, int h, float fx, float fy, float env) {
-        // Deep obsidian vignette with subtle focal energy tint
-        float maxR = (float) Math.hypot(w, h) * 0.85f;
+    private void drawCinematicBackdrop(Canvas c, int w, int h, float fx, float fy, float sec, float env) {
+        float breath = 1f + 0.06f * bioBreath(sec, 0f);
+        float maxR = (float) Math.hypot(w, h) * 0.85f * breath;
         glowPaint.setStyle(Paint.Style.FILL);
         glowPaint.setShader(new RadialGradient(
-                fx, fy, maxR,
+                fx, fy, Math.max(1f, maxR),
                 new int[]{
-                        withAlpha(blendColor(Color.rgb(8, 12, 22), primaryColor, 0.16f), 0.70f * env),
+                        withAlpha(blendColor(Color.rgb(8, 12, 22), primaryColor, 0.18f), 0.72f * env),
                         Color.argb(Math.round(188 * env), 5, 8, 16),
                         Color.argb(Math.round(218 * env), 2, 4, 10)
                 },
@@ -297,7 +536,7 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
     }
 
     // =========================================================================
-    // SHARED GPU-ACCELERATED VISUAL PRIMITIVES (NO BlurMaskFilter)
+    // SHARED GPU-ACCELERATED VISUAL PRIMITIVES (ZERO BlurMaskFilter)
     // =========================================================================
 
     private void drawBloomCircle(Canvas c, float x, float y, float radius, int color, float alpha) {
@@ -306,7 +545,7 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         glowPaint.setShader(new RadialGradient(
                 x, y, radius,
                 new int[]{
-                        withAlpha(hotColor, 0.55f * alpha),
+                        withAlpha(hotColor, 0.56f * alpha),
                         withAlpha(color, 0.42f * alpha),
                         withAlpha(color, 0.12f * alpha),
                         Color.TRANSPARENT
@@ -324,41 +563,37 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
                 x, y, radius,
                 new int[]{
                         withAlpha(color, alpha),
-                        withAlpha(color, alpha * 0.35f),
+                        withAlpha(color, alpha * 0.36f),
+                        withAlpha(color, alpha * 0.08f),
                         Color.TRANSPARENT
                 },
-                new float[]{0f, 0.52f, 1f},
+                new float[]{0f, 0.42f, 0.74f, 1f},
                 Shader.TileMode.CLAMP));
         c.drawCircle(x, y, radius, glowPaint);
         glowPaint.setShader(null);
     }
 
     private void drawPortAnchor(Canvas c, float cx, float portY, float d, float sec, float env) {
-        float pulse = 0.85f + 0.15f * (float) Math.sin(sec * 8f);
-        // Wide bottom ambient glow
-        drawSoftGlow(c, cx, portY + 8f * d, 130f * d * pulse, primaryColor, 0.45f * env);
-        drawBloomCircle(c, cx, portY, 46f * d * pulse, secondaryColor, 0.72f * env);
-        // Crisp luminous USB-C horizontal bar
+        float pulse = 0.90f + 0.10f * bioBreath(sec, 0.6f);
+        drawSoftGlow(c, cx, portY + 8f * d, 138f * d * pulse, primaryColor, 0.48f * env);
+        drawBloomCircle(c, cx, portY, 48f * d * pulse, secondaryColor, 0.74f * env);
+
         paint.setStyle(Paint.Style.FILL);
-        paint.setShader(new LinearGradient(cx - 26f * d, portY, cx + 26f * d, portY,
-                new int[]{Color.TRANSPARENT, withAlpha(hotColor, 0.95f * env), Color.TRANSPARENT},
+        paint.setShader(new LinearGradient(cx - 28f * d, portY, cx + 28f * d, portY,
+                new int[]{Color.TRANSPARENT, withAlpha(hotColor, 0.96f * env), Color.TRANSPARENT},
                 new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-        rect.set(cx - 26f * d, portY - 3.5f * d, cx + 26f * d, portY + 3.5f * d);
-        c.drawRoundRect(rect, 3.5f * d, 3.5f * d, paint);
+        rect.set(cx - 28f * d, portY - 3.4f * d, cx + 28f * d, portY + 3.4f * d);
+        c.drawRoundRect(rect, 3.4f * d, 3.4f * d, paint);
         paint.setShader(null);
     }
 
-    /**
-     * Crisp vector lightning bolt (no emoji), with layered radial bloom + gradient fill + bright core.
-     */
     private void drawVectorBolt(Canvas c, float cx, float cy, float size, float env, boolean tinted) {
         if (size <= 1f || env <= 0.01f) return;
-        drawSoftGlow(c, cx, cy, size * 1.45f, primaryColor, 0.58f * env);
+        drawSoftGlow(c, cx, cy, size * 1.48f, primaryColor, 0.58f * env);
 
         float halfH = size * 0.5f;
         float halfW = size * 0.36f;
         boltPath.reset();
-        // Sleek sculpted modern lightning bolt geometry
         boltPath.moveTo(cx + halfW * 0.18f, cy - halfH);
         boltPath.lineTo(cx - halfW * 0.95f, cy + halfH * 0.08f);
         boltPath.lineTo(cx - halfW * 0.04f, cy + halfH * 0.08f);
@@ -368,48 +603,35 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         boltPath.close();
 
         paint.setStyle(Paint.Style.FILL);
-        if (tinted) {
-            paint.setShader(new LinearGradient(
-                    cx, cy - halfH, cx, cy + halfH,
-                    withAlpha(Color.WHITE, env),
-                    withAlpha(secondaryColor, env),
-                    Shader.TileMode.CLAMP));
-        } else {
-            paint.setShader(new LinearGradient(
-                    cx, cy - halfH, cx, cy + halfH,
-                    withAlpha(Color.WHITE, env),
-                    withAlpha(hotColor, env),
-                    Shader.TileMode.CLAMP));
-        }
+        paint.setShader(new LinearGradient(
+                cx, cy - halfH, cx, cy + halfH,
+                withAlpha(Color.WHITE, env),
+                withAlpha(tinted ? secondaryColor : hotColor, env),
+                Shader.TileMode.CLAMP));
         c.drawPath(boltPath, paint);
         paint.setShader(null);
     }
 
-    /**
-     * Multi-layer bloom rotating sweep ring with a bright leading comet flare.
-     */
     private void drawBloomSweepRing(Canvas c, float cx, float cy, float rad, float stroke,
                                     float deg, float env, int colA, int colB) {
         if (rad <= 2f || env <= 0.01f) return;
         c.save();
         c.rotate(deg, cx, cy);
 
-        // Outer soft bloom stroke
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeWidth(stroke * 2.6f);
+        paint.setStrokeWidth(stroke * 2.7f);
         paint.setShader(new SweepGradient(cx, cy,
                 new int[]{
                         Color.TRANSPARENT,
                         withAlpha(colA, 0.06f * env),
-                        withAlpha(colA, 0.24f * env),
-                        withAlpha(colB, 0.32f * env),
+                        withAlpha(colA, 0.25f * env),
+                        withAlpha(colB, 0.34f * env),
                         Color.TRANSPARENT
                 },
                 new float[]{0f, 0.22f, 0.65f, 0.95f, 1f}));
         c.drawCircle(cx, cy, rad, paint);
 
-        // Main crisp luminous stroke
         paint.setStrokeWidth(stroke);
         paint.setShader(new SweepGradient(cx, cy,
                 new int[]{
@@ -417,14 +639,13 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
                         withAlpha(colA, 0.18f * env),
                         withAlpha(colA, 0.92f * env),
                         withAlpha(colB, env),
-                        withAlpha(Color.WHITE, 0.95f * env)
+                        withAlpha(Color.WHITE, 0.96f * env)
                 },
                 new float[]{0f, 0.25f, 0.68f, 0.92f, 1f}));
         c.drawCircle(cx, cy, rad, paint);
         paint.setShader(null);
 
-        // White-hot leading comet head at angle 0
-        drawBloomCircle(c, cx + rad, cy, stroke * 2.8f, colB, 0.9f * env);
+        drawBloomCircle(c, cx + rad, cy, stroke * 2.8f, colB, 0.90f * env);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(withAlpha(Color.WHITE, 0.95f * env));
         c.drawCircle(cx + rad, cy, stroke * 0.58f, paint);
@@ -432,49 +653,40 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         c.restore();
     }
 
-    /**
-     * Frosted glass circular disc with diagonal sheen and specular rim.
-     */
     private void drawFrostedGlassDisc(Canvas c, float cx, float cy, float r, float d, float env, float tintAlpha) {
-        // Dark translucent obsidian glass fill
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(new LinearGradient(
                 cx - r, cy - r, cx + r, cy + r,
                 Color.argb(Math.round(215 * env), 20, 26, 40),
-                Color.argb(Math.round(235 * env), 8, 11, 20),
+                Color.argb(Math.round(236 * env), 8, 11, 20),
                 Shader.TileMode.CLAMP));
         c.drawCircle(cx, cy, r, paint);
 
-        // Top-left subtle glass reflection wash
         paint.setShader(new RadialGradient(
                 cx - r * 0.35f, cy - r * 0.38f, r * 1.15f,
                 new int[]{
-                        Color.argb(Math.round(75 * tintAlpha * env), 255, 255, 255),
-                        withAlpha(primaryColor, 0.14f * tintAlpha * env),
+                        Color.argb(Math.round(78 * tintAlpha * env), 255, 255, 255),
+                        withAlpha(primaryColor, 0.15f * tintAlpha * env),
                         Color.TRANSPARENT
                 },
                 new float[]{0f, 0.45f, 1f},
                 Shader.TileMode.CLAMP));
         c.drawCircle(cx, cy, r, paint);
 
-        // Crisp specular rim highlight
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(1.5f * d);
         paint.setShader(new LinearGradient(
                 cx - r, cy - r, cx + r, cy + r,
-                Color.argb(Math.round(160 * env), 255, 255, 255),
-                withAlpha(secondaryColor, 0.45f * env),
+                Color.argb(Math.round(162 * env), 255, 255, 255),
+                withAlpha(secondaryColor, 0.46f * env),
                 Shader.TileMode.CLAMP));
         c.drawCircle(cx, cy, r, paint);
         paint.setShader(null);
     }
 
-    /**
-     * Centered hero readout: vector lightning bolt + counting big percentage + sleek power pill.
-     */
-    private void drawCenterReadout(Canvas c, float cx, float cy, float d, float p, float env,
+    private void drawCenterReadout(Canvas c, float cx, float cy, float d, float env,
                                    float pctSp, float subSp, boolean showBoltAbove) {
-        int shown = displayLevel(p);
+        int shown = displayLevel();
         String numStr = String.valueOf(shown);
 
         float pctPx = pctSp * d;
@@ -489,9 +701,8 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
 
         float numW = textPaint.measureText(numStr);
         float signW = pctSignPaint.measureText("%");
-        float totalW = numW + signW + 2f * d;
 
-        float boltScale = easeOutBack(p / 0.24f);
+        float boltScale = Math.max(0.05f, boltSpring.pos);
         float yNum = showBoltAbove ? cy + pctPx * 0.34f : cy + pctPx * 0.18f;
 
         if (showBoltAbove) {
@@ -499,7 +710,6 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
             drawVectorBolt(c, cx, cy - pctPx * 0.56f, boltSize, env, true);
         }
 
-        // Draw number + % optically centered
         float numCenterX = cx - signW * 0.5f;
         c.drawText(numStr, numCenterX, yNum, textPaint);
         c.drawText("%", numCenterX + numW * 0.5f + 2f * d, yNum - pctPx * 0.04f, pctSignPaint);
@@ -509,7 +719,7 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
 
         if (showWatts && powerLabel != null && !powerLabel.isEmpty()) {
             subTextPaint.setTextSize(subSp * d);
-            subTextPaint.setAlpha(Math.round(230 * env));
+            subTextPaint.setAlpha(Math.round(232 * env));
             float subY = yNum + subSp * d * 1.85f;
             float subW = subTextPaint.measureText(powerLabel);
             float pillPadX = 12f * d;
@@ -519,16 +729,49 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
 
             paint.setStyle(Paint.Style.FILL);
             paint.setShader(null);
-            paint.setColor(Color.argb(Math.round(110 * env), 10, 14, 24));
+            paint.setColor(Color.argb(Math.round(112 * env), 10, 14, 24));
             c.drawRoundRect(rect2, pillH * 0.5f, pillH * 0.5f, paint);
 
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(1f * d);
-            paint.setColor(withAlpha(primaryColor, 0.42f * env));
+            paint.setColor(withAlpha(primaryColor, 0.44f * env));
             c.drawRoundRect(rect2, pillH * 0.5f, pillH * 0.5f, paint);
 
             c.drawText(powerLabel, cx, subY, subTextPaint);
         }
+    }
+
+    /**
+     * Smooth quadratic-midpoint Bezier closed organic loop for fluid halos & liquid rings.
+     */
+    private void buildSmoothClosedBlobPath(Path out, float cx, float cy, float baseR,
+                                           float sec, float phase, float rotSpd,
+                                           float amp1, float amp2, int pts) {
+        out.reset();
+        float firstX = 0f, firstY = 0f;
+        float prevX = 0f, prevY = 0f;
+        for (int i = 0; i <= pts; i++) {
+            double ang = (i / (double) pts) * Math.PI * 2.0;
+            float w1 = (float) Math.sin(ang * 3.0 + sec * rotSpd + phase) * amp1;
+            float w2 = (float) Math.cos(ang * 5.0 - sec * (rotSpd * 1.35f) + phase * 1.4f) * amp2;
+            float w3 = (float) Math.sin(ang * 7.0 + sec * 1.1f - phase) * (amp2 * 0.4f);
+            float rr = baseR + w1 + w2 + w3;
+            float x = cx + (float) Math.cos(ang) * rr;
+            float y = cy + (float) Math.sin(ang) * rr;
+            if (i == 0) {
+                firstX = x;
+                firstY = y;
+                prevX = x;
+                prevY = y;
+                out.moveTo(x, y);
+            } else {
+                out.quadTo(prevX, prevY, (prevX + x) * 0.5f, (prevY + y) * 0.5f);
+                prevX = x;
+                prevY = y;
+            }
+        }
+        out.quadTo(prevX, prevY, firstX, firstY);
+        out.close();
     }
 
     // =========================================================================
@@ -576,46 +819,48 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
 
     private void drawWiredMagSafePill(Canvas c, int w, int h, float cx, float portY,
                                       float d, float p, float sec, float env) {
-        float rise = easeOutBack(p / 0.25f);
-        float pillY = portY - 40f * d - rise * (h * 0.145f);
+        float rise = heroSpring.pos;
+        float floatBob = bioBreath(sec, 0.3f) * 3.8f * d;
+        float pillY = portY - 38f * d - rise * (h * 0.148f) + floatBob;
         float pillW = Math.min(w * 0.80f, 276f * d);
         float pillH = 82f * d;
 
-        // Bottom USB-C shockwaves & luminous energy tether
         drawPortAnchor(c, cx, portY, d, sec, env);
+
+        // Smooth damped radial ripples expanding from USB-C port
         for (int k = 0; k < 3; k++) {
-            float wp = (sec * 0.85f + k * 0.33f) % 1f;
-            float rad = (24f + easeOutCubic(wp) * 210f) * d;
+            float wp = (sec * 0.72f + k * 0.333f) % 1f;
+            float rad = (22f + easeOutCubic(wp) * 215f) * d;
+            float wAlpha = smootherstep(0f, 0.12f, wp) * (1f - smootherstep(0.35f, 1f, wp)) * 0.56f * env;
             paint.setStyle(Paint.Style.STROKE);
             paint.setShader(null);
-            paint.setStrokeWidth((3.5f * (1f - wp) + 0.8f) * d);
-            paint.setColor(withAlpha(k % 2 == 0 ? primaryColor : secondaryColor, (1f - wp) * 0.55f * env));
+            paint.setStrokeWidth((3.6f * (1f - wp) + 0.8f) * d);
+            paint.setColor(withAlpha(k % 2 == 0 ? primaryColor : secondaryColor, wAlpha));
             c.drawCircle(cx, portY, rad, paint);
         }
 
-        // Vertical magnetic energy beam linking USB-C port to pill
+        // Organic curved magnetic energy tether linking USB-C port to pill
+        float sway = bioBreath(sec, 1.2f) * 8f * d;
         paint.setStyle(Paint.Style.FILL);
-        paint.setShader(new LinearGradient(cx, portY, cx, pillY + pillH * 0.45f,
-                new int[]{withAlpha(hotColor, 0.75f * env), withAlpha(primaryColor, 0.35f * env), Color.TRANSPARENT},
+        paint.setShader(new LinearGradient(cx, portY, cx, pillY + pillH * 0.42f,
+                new int[]{withAlpha(hotColor, 0.76f * env), withAlpha(primaryColor, 0.34f * env), Color.TRANSPARENT},
                 new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
-        rect.set(cx - 18f * d, pillY + pillH * 0.35f, cx + 18f * d, portY);
-        c.drawRect(rect, paint);
+        path.reset();
+        path.moveTo(cx - 22f * d, portY);
+        path.quadTo(cx - 8f * d + sway, (portY + pillY) * 0.5f, cx - 16f * d, pillY + pillH * 0.36f);
+        path.lineTo(cx + 16f * d, pillY + pillH * 0.36f);
+        path.quadTo(cx + 8f * d + sway, (portY + pillY) * 0.5f, cx + 22f * d, portY);
+        path.close();
+        c.drawPath(path, paint);
         paint.setShader(null);
 
-        // Rising micro-sparks from USB-C port into pill
-        for (int i = 0; i < 28; i++) {
-            float t = (sec * pSpeed[i] * 0.9f + pPhase[i]) % 1f;
-            float py = portY - t * (portY - pillY + 20f * d);
-            float px = cx + pSpread[i] * (46f * (1f - t * 0.55f)) * d;
-            float alpha = (float) Math.sin(t * Math.PI) * 0.85f * env;
-            paint.setColor(withAlpha(i % 2 == 0 ? hotColor : secondaryColor, alpha));
-            c.drawCircle(px, py, pSize[i] * 0.72f * d, paint);
-        }
+        // Wind-drifted rising sparks with trails
+        drawDriftedParticles(c, 30, d, env, 0.88f);
 
-        // Ambient bloom behind pill
-        drawSoftGlow(c, cx, pillY, pillW * 0.75f, primaryColor, 0.42f * env);
+        // Soft bioluminescent aura behind pill
+        drawSoftGlow(c, cx, pillY, pillW * (0.76f + 0.05f * bioBreath(sec, 0f)), primaryColor, 0.44f * env);
 
-        // Sleek frosted obsidian pill body
+        // Frosted obsidian pill body
         rect.set(cx - pillW * 0.5f, pillY - pillH * 0.5f, cx + pillW * 0.5f, pillY + pillH * 0.5f);
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(new LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
@@ -624,22 +869,22 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
                 Shader.TileMode.CLAMP));
         c.drawRoundRect(rect, pillH * 0.5f, pillH * 0.5f, paint);
 
-        // Top subtle specular reflection inside pill
+        // Top specular glass highlight inside pill
         rect2.set(rect.left + 8f * d, rect.top + 2.5f * d, rect.right - 8f * d, pillY);
         paint.setShader(new LinearGradient(cx, rect2.top, cx, rect2.bottom,
-                Color.argb(Math.round(42 * env), 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP));
+                Color.argb(Math.round(44 * env), 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP));
         c.drawRoundRect(rect2, pillH * 0.42f, pillH * 0.42f, paint);
 
         // Luminous gradient border around pill
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(2.2f * d);
         paint.setShader(new LinearGradient(rect.left, pillY, rect.right, pillY,
-                new int[]{withAlpha(primaryColor, 0.95f * env), withAlpha(hotColor, 0.9f * env), withAlpha(secondaryColor, 0.95f * env)},
+                new int[]{withAlpha(primaryColor, 0.95f * env), withAlpha(hotColor, 0.92f * env), withAlpha(secondaryColor, 0.95f * env)},
                 new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
         c.drawRoundRect(rect, pillH * 0.5f, pillH * 0.5f, paint);
         paint.setShader(null);
 
-        // Left circular animated progress gauge + vector lightning bolt
+        // Left circular spring-driven progress gauge + vector lightning bolt
         float ringCx = rect.left + pillH * 0.5f + 4f * d;
         float ringR = 23f * d;
         paint.setStyle(Paint.Style.STROKE);
@@ -647,16 +892,16 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         paint.setColor(withAlpha(primaryColor, 0.22f * env));
         c.drawCircle(ringCx, pillY, ringR, paint);
 
-        float sweep = 360f * (level / 100f) * easeOutCubic(p / 0.42f);
+        float sweep = 360f * (level / 100f) * clamp01(gaugeSpring.pos);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setColor(withAlpha(primaryColor, env));
         rect2.set(ringCx - ringR, pillY - ringR, ringCx + ringR, pillY + ringR);
         c.drawArc(rect2, -90f, Math.max(18f, sweep), false, paint);
-        drawVectorBolt(c, ringCx, pillY, 20f * d * easeOutBack(p / 0.26f), env, true);
+        drawVectorBolt(c, ringCx, pillY, 20f * d * Math.max(0.1f, boltSpring.pos), env, true);
 
-        // Right typography: smoothly counting percentage + watts label
+        // Right typography
         float textX = ringCx + ringR + 16f * d;
-        int shown = displayLevel(p);
+        int shown = displayLevel();
         textPaint.setTextAlign(Paint.Align.LEFT);
         textPaint.setTextSize(26f * d);
         textPaint.setAlpha(Math.round(255 * env));
@@ -669,7 +914,7 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         if (showWatts && powerLabel != null && !powerLabel.isEmpty()) {
             subTextPaint.setTextAlign(Paint.Align.LEFT);
             subTextPaint.setTextSize(11.5f * d);
-            subTextPaint.setAlpha(Math.round(205 * env));
+            subTextPaint.setAlpha(Math.round(208 * env));
             c.drawText(powerLabel, textX, pillY + 18f * d, subTextPaint);
             subTextPaint.setTextAlign(Paint.Align.CENTER);
         }
@@ -677,161 +922,162 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
 
     private void drawWiredHyperOsSurge(Canvas c, int w, int h, float cx, float cy, float portY,
                                        float d, float p, float sec, float env) {
-        float scale = easeOutBack(p / 0.25f);
+        float scale = Math.max(0.1f, heroSpring.pos);
         float ringR = 96f * d * scale;
 
         drawPortAnchor(c, cx, portY, d, sec, env);
 
-        // Focused energy conduit shooting from USB-C up to the turbine
+        // Organic undulating fluid conduit rising from USB-C to turbine
         float beamTop = cy + ringR * 0.72f;
+        float sway = bioBreath(sec, 0.9f) * 10f * d;
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(new LinearGradient(cx, portY, cx, beamTop,
-                new int[]{withAlpha(hotColor, 0.85f * env), withAlpha(primaryColor, 0.55f * env), Color.TRANSPARENT},
-                new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                new int[]{withAlpha(hotColor, 0.85f * env), withAlpha(primaryColor, 0.54f * env), Color.TRANSPARENT},
+                new float[]{0f, 0.48f, 1f}, Shader.TileMode.CLAMP));
         path.reset();
         path.moveTo(cx - 28f * d, portY);
-        path.quadTo(cx - 8f * d, (portY + beamTop) * 0.5f, cx - 22f * d, beamTop);
+        path.cubicTo(cx - 10f * d + sway, portY - (portY - beamTop) * 0.35f,
+                cx - 14f * d - sway * 0.6f, portY - (portY - beamTop) * 0.72f,
+                cx - 22f * d, beamTop);
         path.lineTo(cx + 22f * d, beamTop);
-        path.quadTo(cx + 8f * d, (portY + beamTop) * 0.5f, cx + 28f * d, portY);
+        path.cubicTo(cx + 14f * d - sway * 0.6f, portY - (portY - beamTop) * 0.72f,
+                cx + 10f * d + sway, portY - (portY - beamTop) * 0.35f,
+                cx + 28f * d, portY);
         path.close();
         c.drawPath(path, paint);
 
-        // Hot narrow center filament
+        // Luminous curved center energy filament
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(3.2f * d);
+        paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setShader(new LinearGradient(cx, portY, cx, beamTop,
-                withAlpha(Color.WHITE, 0.9f * env), Color.TRANSPARENT, Shader.TileMode.CLAMP));
-        rect.set(cx - 3f * d, beamTop, cx + 3f * d, portY);
-        c.drawRect(rect, paint);
+                withAlpha(Color.WHITE, 0.92f * env), Color.TRANSPARENT, Shader.TileMode.CLAMP));
+        path.reset();
+        path.moveTo(cx, portY);
+        path.quadTo(cx + sway * 0.6f, (portY + beamTop) * 0.5f, cx, beamTop);
+        c.drawPath(path, paint);
         paint.setShader(null);
 
-        // 56 spiraling high-speed energy particles ascending into the turbine
-        for (int i = 0; i < PARTICLE_COUNT; i++) {
-            float t = (sec * (0.9f + pSpeed[i] * 0.65f) + pPhase[i]) % 1f;
-            float py = portY - t * (portY - cy + 16f * d);
-            float pinch = 1f - 0.58f * (float) Math.sin(t * Math.PI);
-            float swirl = (float) Math.sin(t * 9f + pAngle[i] + sec * 5.5f);
-            float px = cx + (pSpread[i] * 48f * pinch + swirl * 16f) * d;
-            float alpha = (float) Math.sin(t * Math.PI) * 0.92f * env;
-            int col = (i % 3 == 0) ? hotColor : (i % 2 == 0 ? primaryColor : secondaryColor);
+        // Wind-drifted high-energy particles ascending with inertia trails
+        drawDriftedParticles(c, PARTICLE_COUNT, d, env, 0.95f);
 
-            // Motion trail
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(pSize[i] * 0.55f * d);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setColor(withAlpha(col, alpha * 0.65f));
-            c.drawLine(px, py, px, py + (12f + pSpeed[i] * 12f) * d, paint);
-
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(withAlpha(col, alpha));
-            c.drawCircle(px, py, pSize[i] * 0.68f * d, paint);
-        }
-
-        // Central HyperOS dual-turbine
-        drawSoftGlow(c, cx, cy, ringR * 1.65f, primaryColor, 0.44f * env);
+        // Central HyperOS dual-turbine with breathing aura
+        float breath = 1f + 0.045f * bioBreath(sec, 0f);
+        drawSoftGlow(c, cx, cy, ringR * 1.68f * breath, primaryColor, 0.46f * env);
         drawFrostedGlassDisc(c, cx, cy, ringR * 0.88f, d, env, 0.85f);
-        drawBloomSweepRing(c, cx, cy, ringR, 6.5f * d, sec * 260f, env, primaryColor, secondaryColor);
-        drawBloomSweepRing(c, cx, cy, ringR * 1.16f, 3.0f * d, -sec * 175f + 120f, env * 0.78f, secondaryColor, accentColor);
+        drawBloomSweepRing(c, cx, cy, ringR, 6.5f * d, sec * 245f, env, primaryColor, secondaryColor);
+        drawBloomSweepRing(c, cx, cy, ringR * 1.16f, 3.0f * d, -sec * 165f + 120f, env * 0.80f, secondaryColor, accentColor);
 
-        drawCenterReadout(c, cx, cy, d, p, env, 38f, 12f, true);
+        drawCenterReadout(c, cx, cy, d, env, 38f, 12f, true);
     }
 
     private void drawWiredColorOsLiquid(Canvas c, int w, int h, float cx, float portY,
                                         float d, float p, float sec, float env) {
         float targetH = h * (0.30f + 0.14f * (level / 100f));
-        float waveH = targetH * easeOutCubic(p / 0.30f);
+        float waveH = targetH * Math.max(0f, heroSpring.pos);
         float baseY = h - waveH;
 
-        drawSoftGlow(c, cx, h, w * 0.72f, primaryColor, 0.52f * env);
+        drawSoftGlow(c, cx, h, w * (0.74f + 0.05f * bioBreath(sec, 0f)), primaryColor, 0.52f * env);
 
-        // 3 overlapping translucent liquid wave layers for rich 3D depth
+        // 3 overlapping smooth Bezier surface-tension liquid wave layers
+        int steps = 28;
         for (int layer = 0; layer < 3; layer++) {
-            float phaseShift = layer * 1.7f;
-            float speed = (3.8f + layer * 1.4f) * (layer % 2 == 0 ? 1f : -1f);
-            float amp = (13f - layer * 2.5f) * d;
+            float phaseShift = layer * 1.85f;
+            float speed = (2.8f + layer * 1.05f) * (layer % 2 == 0 ? 1f : -1f);
+            float amp = (13.5f - layer * 2.4f) * d;
             float yOff = (layer - 1) * 10f * d;
 
             path.reset();
             path.moveTo(0f, h);
-            path.lineTo(0f, baseY + yOff);
-            int steps = 36;
-            for (int i = 0; i <= steps; i++) {
+            float prevWx = 0f;
+            float prevWy = surfaceWaveY(0f, baseY + yOff, sec, speed, phaseShift, amp, layer, d);
+            path.lineTo(prevWx, prevWy);
+
+            for (int i = 1; i <= steps; i++) {
                 float frac = i / (float) steps;
                 float x = w * frac;
-                float swell = (float) Math.sin(frac * Math.PI) * 14f * d;
-                float y = baseY + yOff - swell
-                        + (float) Math.sin(frac * 6.5f + sec * speed + phaseShift) * amp
-                        + (float) Math.cos(frac * 11f - sec * 2.4f + layer) * (amp * 0.35f);
-                path.lineTo(x, y);
+                float y = surfaceWaveY(frac, baseY + yOff, sec, speed, phaseShift, amp, layer, d);
+                path.quadTo(prevWx, prevWy, (prevWx + x) * 0.5f, (prevWy + y) * 0.5f);
+                prevWx = x;
+                prevWy = y;
             }
+            path.lineTo(w, prevWy);
             path.lineTo(w, h);
             path.close();
 
             paint.setStyle(Paint.Style.FILL);
             int topCol = layer == 2 ? hotColor : (layer == 1 ? primaryColor : secondaryColor);
             int botCol = layer == 2 ? primaryColor : secondaryColor;
-            paint.setShader(new LinearGradient(0f, baseY - 24f * d, 0f, h,
-                    withAlpha(topCol, (layer == 2 ? 0.62f : 0.34f) * env),
+            paint.setShader(new LinearGradient(0f, baseY - 26f * d, 0f, h,
+                    withAlpha(topCol, (layer == 2 ? 0.64f : 0.34f) * env),
                     withAlpha(botCol, (layer == 2 ? 0.88f : 0.55f) * env),
                     Shader.TileMode.CLAMP));
             c.drawPath(path, paint);
 
-            // Bright luminescent meniscus rim on front wave
             if (layer == 2) {
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeWidth(2.6f * d);
                 paint.setShader(new LinearGradient(0f, baseY, w, baseY,
-                        new int[]{withAlpha(secondaryColor, 0.4f * env), withAlpha(Color.WHITE, 0.92f * env), withAlpha(primaryColor, 0.4f * env)},
+                        new int[]{withAlpha(secondaryColor, 0.42f * env), withAlpha(Color.WHITE, 0.94f * env), withAlpha(primaryColor, 0.42f * env)},
                         new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
                 c.drawPath(path, paint);
             }
             paint.setShader(null);
         }
 
-        // 48 rising effervescent glowing bubbles with specular highlights
-        for (int i = 0; i < 48; i++) {
-            float bt = (sec * (0.45f + pSpeed[i] * 0.45f) + pPhase[i]) % 1f;
-            float bx = cx + pSpread[i] * (w * 0.44f) + (float) Math.sin(sec * 3.2f + i) * 10f * d;
-            float by = portY - bt * (waveH * 1.25f);
-            float br = (2.2f + pSize[i] * 1.55f) * d * (0.6f + 0.4f * (1f - bt));
-            float ba = (float) Math.sin(bt * Math.PI) * 0.82f * env;
+        // Effervescent wind-drifted bubbles with specular sheen
+        for (int i = 0; i < 44; i++) {
+            float u = clamp01(pLife[i] / Math.max(0.01f, pMaxLife[i]));
+            float ba = (float) Math.pow(Math.sin(u * Math.PI), 1.3) * 0.84f * env;
+            if (ba <= 0.01f) continue;
+            float bx = px[i];
+            float by = py[i];
+            if (by < baseY - 28f * d) continue;
+            float br = (2.2f + pSize[i] * 1.45f) * d * (0.65f + 0.35f * (1f - u));
 
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(withAlpha(Color.WHITE, ba * 0.25f));
+            paint.setColor(withAlpha(Color.WHITE, ba * 0.24f));
             c.drawCircle(bx, by, br, paint);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(1.1f * d);
             paint.setColor(withAlpha(Color.WHITE, ba * 0.72f));
             c.drawCircle(bx, by, br, paint);
-            // Tiny specular dot
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(withAlpha(Color.WHITE, ba * 0.95f));
             c.drawCircle(bx - br * 0.3f, by - br * 0.3f, br * 0.22f, paint);
         }
 
         drawPortAnchor(c, cx, portY, d, sec, env);
-        drawCenterReadout(c, cx, baseY + waveH * 0.44f, d, p, env, 42f, 12.5f, true);
+        drawCenterReadout(c, cx, baseY + waveH * 0.44f, d, env, 42f, 12.5f, true);
+    }
+
+    private static float surfaceWaveY(float frac, float baseY, float sec, float speed,
+                                      float phaseShift, float amp, int layer, float d) {
+        float swell = (float) Math.sin(frac * Math.PI) * 14f * d;
+        // 3 incommensurate surface-tension wave harmonics
+        float h1 = (float) Math.sin(frac * 6.28f + sec * speed + phaseShift) * amp;
+        float h2 = (float) Math.cos(frac * 11.4f - sec * 2.15f + layer * 1.3f) * (amp * 0.34f);
+        float h3 = (float) Math.sin(frac * 18.7f + sec * 3.65f + phaseShift * 0.7f) * (amp * 0.14f);
+        return baseY - swell + h1 + h2 + h3;
     }
 
     private void drawWiredNeonCyber(Canvas c, int w, int h, float cx, float cy, float portY,
                                     float d, float p, float sec, float env) {
-        float grow = easeOutBack(p / 0.24f);
+        float grow = Math.max(0.1f, heroSpring.pos);
         float hexR = 98f * d * grow;
 
         drawPortAnchor(c, cx, portY, d, sec, env);
 
-        // Cyber circuit conduit + side traces from bottom port
         float stemTop = cy + hexR;
         paint.setStyle(Paint.Style.STROKE);
         paint.setShader(null);
-        // Outer glow line
         paint.setStrokeWidth(10f * d);
         paint.setColor(withAlpha(primaryColor, 0.22f * env));
         c.drawLine(cx, portY, cx, stemTop, paint);
-        // Core line
         paint.setStrokeWidth(2.6f * d);
         paint.setColor(withAlpha(hotColor, 0.95f * env));
         c.drawLine(cx, portY, cx, stemTop, paint);
 
-        // Side stepped circuit traces
         for (int side = -1; side <= 1; side += 2) {
             float sx = cx + side * 26f * d;
             path.reset();
@@ -844,40 +1090,40 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
             c.drawPath(path, paint);
         }
 
-        // Travelling upward data packets along conduit
+        // Smoothly accelerating luminous energy pulses climbing the conduit
         for (int i = 0; i < 6; i++) {
-            float t = (sec * 1.55f + i / 6f) % 1f;
-            float py = portY - t * (portY - stemTop);
-            drawBloomCircle(c, cx, py, 12f * d, hotColor, (1f - t * 0.4f) * env);
+            float t = (sec * 1.35f + i / 6f) % 1f;
+            float pyPos = portY - easeOutCubic(t) * (portY - stemTop);
+            float pAlpha = smootherstep(0f, 0.15f, t) * (1f - smootherstep(0.75f, 1f, t)) * env;
+            drawBloomCircle(c, cx, pyPos, 12f * d, hotColor, pAlpha);
         }
 
-        // Soft bloom behind hexagon
-        drawSoftGlow(c, cx, cy, hexR * 1.65f, primaryColor, 0.40f * env);
+        drawDriftedParticles(c, 26, d, env, 0.65f);
 
-        // Outer rotating cyber hexagon
+        float breath = 1f + 0.045f * bioBreath(sec, 0.4f);
+        drawSoftGlow(c, cx, cy, hexR * 1.65f * breath, primaryColor, 0.42f * env);
+
         buildPolygonPath(path, cx, cy, hexR * 1.12f, 6, -90f + sec * 14f);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(1.5f * d);
-        paint.setColor(withAlpha(secondaryColor, 0.45f * env));
+        paint.setColor(withAlpha(secondaryColor, 0.46f * env));
         c.drawPath(path, paint);
 
-        // Main HUD hexagon (dark glass fill + chromatic neon border)
         buildPolygonPath(path, cx, cy, hexR, 6, -90f);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(Color.argb(Math.round(212 * env), 8, 12, 22));
         c.drawPath(path, paint);
 
-        // Horizontal HUD scan line clipped conceptually inside hex height
-        float scanFrac = (sec * 0.9f) % 1f;
-        float scanY = cy - hexR * 0.72f + scanFrac * hexR * 1.44f;
+        // Smooth breathing HUD scan beam
+        float scanFrac = 0.5f + 0.5f * (float) Math.sin(sec * 2.4f);
+        float scanY = cy - hexR * 0.68f + scanFrac * hexR * 1.36f;
         paint.setShader(new LinearGradient(cx - hexR * 0.75f, scanY, cx + hexR * 0.75f, scanY,
-                new int[]{Color.TRANSPARENT, withAlpha(secondaryColor, 0.45f * env), Color.TRANSPARENT},
+                new int[]{Color.TRANSPARENT, withAlpha(secondaryColor, 0.48f * env), Color.TRANSPARENT},
                 new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
         rect.set(cx - hexR * 0.75f, scanY - 1.5f * d, cx + hexR * 0.75f, scanY + 1.5f * d);
         c.drawRect(rect, paint);
         paint.setShader(null);
 
-        // Multi-layer neon hex border
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(8f * d);
         paint.setColor(withAlpha(primaryColor, 0.24f * env));
@@ -889,24 +1135,26 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         c.drawPath(path, paint);
         paint.setShader(null);
 
-        drawCenterReadout(c, cx, cy, d, p, env, 36f, 11.5f, true);
+        drawCenterReadout(c, cx, cy, d, env, 36f, 11.5f, true);
     }
 
     private void drawWiredAuroraCurtain(Canvas c, int w, int h, float cx, float portY,
                                         float d, float p, float sec, float env, float envIn) {
-        float curtainH = h * 0.54f * envIn;
+        float curtainH = h * 0.54f * Math.max(0f, heroSpring.pos);
+        float breath = 1f + 0.06f * bioBreath(sec, 0f);
 
-        // Deep ambient glow from bottom
-        drawSoftGlow(c, cx, h + 16f * d, curtainH * 1.35f, primaryColor, 0.58f * env);
-        drawSoftGlow(c, cx - w * 0.24f, h, curtainH * 0.95f, secondaryColor, 0.36f * env);
-        drawSoftGlow(c, cx + w * 0.24f, h, curtainH * 0.95f, accentColor, 0.36f * env);
+        drawSoftGlow(c, cx, h + 16f * d, curtainH * 1.35f * breath, primaryColor, 0.58f * env);
+        drawSoftGlow(c, cx - w * 0.24f, h, curtainH * 0.95f * breath, secondaryColor, 0.36f * env);
+        drawSoftGlow(c, cx + w * 0.24f, h, curtainH * 0.95f * breath, accentColor, 0.36f * env);
 
-        // 5 billowing 3D-like silk aurora ribbons rising from USB-C
+        // 5 billowing cubic-Bezier silk aurora ribbons with dual-harmonic sway
         for (int r = 0; r < 5; r++) {
-            float sway = (float) Math.sin(sec * (1.5f + r * 0.32f) + r * 1.3f) * (58f * d);
+            float sway1 = (float) Math.sin(sec * (1.25f + r * 0.26f) + r * 1.3f) * (52f * d);
+            float sway2 = (float) Math.cos(sec * (1.95f + r * 0.18f) - r * 0.9f) * (18f * d);
+            float sway = sway1 + sway2;
             float rHeight = curtainH * (0.68f + (r % 3) * 0.16f);
             float baseSpread = (36f + r * 42f) * d;
-            float topSpread = (90f + r * 52f) * d;
+            float topSpread = (92f + r * 52f) * d;
 
             path.reset();
             path.moveTo(cx - baseSpread, h + 10f * d);
@@ -927,7 +1175,6 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
                     new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
             c.drawPath(path, paint);
 
-            // Luminous silk edge
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(1.6f * d);
             paint.setShader(new LinearGradient(cx, h, cx, h - rHeight,
@@ -936,29 +1183,21 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
             paint.setShader(null);
         }
 
-        // 50 rising stardust motes
-        paint.setStyle(Paint.Style.FILL);
-        for (int i = 0; i < 50; i++) {
-            float t = (sec * (0.35f + pSpeed[i] * 0.35f) + pPhase[i]) % 1f;
-            float px = cx + pSpread[i] * w * 0.46f + (float) Math.sin(sec * 2f + i) * 14f * d;
-            float py = h - t * curtainH * 1.15f;
-            float twinkle = 0.5f + 0.5f * (float) Math.sin(sec * 7f + i * 2.1f);
-            paint.setColor(withAlpha(i % 2 == 0 ? Color.WHITE : hotColor, (float) Math.sin(t * Math.PI) * twinkle * 0.85f * env));
-            c.drawCircle(px, py, pSize[i] * 0.58f * d, paint);
-        }
+        // Wind-drifted bioluminescent stardust motes
+        drawDriftedParticles(c, 50, d, env, 0.85f);
 
         drawPortAnchor(c, cx, portY, d, sec, env);
-        drawCenterReadout(c, cx, h - curtainH * 0.50f, d, p, env, 44f, 13f, true);
+        drawCenterReadout(c, cx, h - curtainH * 0.50f, d, env, 44f, 13f, true);
     }
 
     private void drawWiredPlasmaArcs(Canvas c, int w, int h, float cx, float coreY, float portY,
                                      float d, float p, float sec, float env) {
-        float scale = easeOutBack(p / 0.24f);
-        float coreR = (84f + (float) Math.sin(sec * 9f) * 4f) * d * scale;
+        float scale = Math.max(0.1f, heroSpring.pos);
+        float coreR = (84f + bioBreath(sec, 0.5f) * 4.5f) * d * scale;
 
         drawPortAnchor(c, cx, portY, d, sec, env);
 
-        // Multi-branch high-voltage plasma bolts rising from USB-C to core
+        // Smooth Bezier-interpolated organic plasma tendrils rising from USB-C to core
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeJoin(Paint.Join.ROUND);
@@ -968,93 +1207,84 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
             path.moveTo(cx, portY);
             int segs = 12;
             float spreadMul = (b == 0) ? 14f : (24f + b * 6f);
+            float prevAx = cx;
+            float prevAy = portY;
             for (int s = 1; s <= segs; s++) {
                 float frac = s / (float) segs;
                 float envMid = (float) Math.sin(frac * Math.PI);
-                float j1 = (float) Math.sin(sec * 26f + s * 3.9f + b * 2.7f);
-                float j2 = (float) Math.cos(sec * 17f - s * 2.3f + b * 4.1f);
-                float x = cx + (j1 * 0.7f + j2 * 0.3f) * spreadMul * d * envMid;
+                float j1 = (float) Math.sin(sec * 18f + s * 3.4f + b * 2.7f);
+                float j2 = (float) Math.cos(sec * 11.5f - s * 2.1f + b * 4.1f);
+                float x = cx + (j1 * 0.65f + j2 * 0.35f) * spreadMul * d * envMid;
                 float y = portY - frac * (portY - (coreY + coreR * 0.7f));
-                path.lineTo(x, y);
+                path.quadTo(prevAx, prevAy, (prevAx + x) * 0.5f, (prevAy + y) * 0.5f);
+                prevAx = x;
+                prevAy = y;
             }
-            // Wide plasma bloom
+            path.lineTo(prevAx, prevAy);
+
             paint.setStrokeWidth((b == 0 ? 11f : 6f) * d);
             paint.setColor(withAlpha(b % 2 == 0 ? primaryColor : secondaryColor, (b == 0 ? 0.36f : 0.22f) * env));
             c.drawPath(path, paint);
-            // Crisp electric core
+
             paint.setStrokeWidth((b == 0 ? 3.0f : 1.5f) * d);
             paint.setColor(withAlpha(b == 0 ? Color.WHITE : hotColor, (b == 0 ? 0.96f : 0.75f) * env));
             c.drawPath(path, paint);
         }
 
-        // High-voltage rising embers
-        paint.setStyle(Paint.Style.FILL);
-        for (int i = 0; i < 44; i++) {
-            float t = (sec * (0.85f + pSpeed[i] * 0.7f) + pPhase[i]) % 1f;
-            float py = portY - t * (portY - coreY + 70f * d);
-            float px = cx + pSpread[i] * (68f * (0.3f + t * 0.7f)) * d;
-            float alpha = (float) Math.sin(t * Math.PI) * 0.9f * env;
-            paint.setColor(withAlpha(i % 3 == 0 ? Color.WHITE : primaryColor, alpha));
-            c.drawCircle(px, py, pSize[i] * 0.6f * d, paint);
-        }
+        drawDriftedParticles(c, 44, d, env, 0.92f);
 
-        // Pulsing plasma orb core
         drawBloomCircle(c, cx, coreY, coreR * 1.75f, primaryColor, 0.72f * env);
         drawFrostedGlassDisc(c, cx, coreY, coreR * 0.92f, d, env, 0.75f);
-        drawBloomSweepRing(c, cx, coreY, coreR, 5f * d, sec * 300f, env, primaryColor, hotColor);
+        drawBloomSweepRing(c, cx, coreY, coreR, 5f * d, sec * 270f, env, primaryColor, hotColor);
 
-        drawCenterReadout(c, cx, coreY, d, p, env, 38f, 12f, true);
+        drawCenterReadout(c, cx, coreY, d, env, 38f, 12f, true);
     }
 
     private void drawWiredPixelCapsule(Canvas c, int w, int h, float cx, float portY,
                                        float d, float p, float sec, float env) {
-        float bounce = easeOutBack(p / 0.26f);
+        float lift = heroSpring.pos;
+        float floatBob = bioBreath(sec, 0.2f) * 3.0f * d;
         float cardW = Math.min(w * 0.84f, 320f * d);
         float cardH = 88f * d;
-        float cardY = portY - 36f * d - bounce * 88f * d;
+        float cardY = portY - 36f * d - lift * 88f * d + floatBob;
 
-        drawSoftGlow(c, cx, portY, 110f * d, primaryColor, 0.35f * env);
-        drawSoftGlow(c, cx, cardY, cardW * 0.62f, primaryColor, 0.28f * env);
+        drawSoftGlow(c, cx, portY, 114f * d, primaryColor, 0.36f * env);
+        drawSoftGlow(c, cx, cardY, cardW * 0.64f, primaryColor, 0.30f * env);
 
-        // Material Expressive dark capsule
         rect.set(cx - cardW * 0.5f, cardY - cardH * 0.5f, cx + cardW * 0.5f, cardY + cardH * 0.5f);
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(null);
         paint.setColor(Color.argb(Math.round(240 * env), 20, 24, 34));
         c.drawRoundRect(rect, 32f * d, 32f * d, paint);
 
-        // Animated progress fill bar with luminous leading edge
         float innerPad = 6f * d;
         float maxFillW = cardW - innerPad * 2f;
-        float fillFrac = Math.max(0.14f, (level / 100f) * easeOutCubic(p / 0.42f));
+        float fillFrac = Math.max(0.14f, (level / 100f) * clamp01(gaugeSpring.pos));
         float fillW = maxFillW * fillFrac;
         rect2.set(rect.left + innerPad, rect.top + innerPad,
                 rect.left + innerPad + fillW, rect.bottom - innerPad);
 
         paint.setShader(new LinearGradient(rect2.left, cardY, rect2.right, cardY,
                 withAlpha(primaryColor, 0.22f * env),
-                withAlpha(secondaryColor, 0.48f * env),
+                withAlpha(secondaryColor, 0.50f * env),
                 Shader.TileMode.CLAMP));
         c.drawRoundRect(rect2, 26f * d, 26f * d, paint);
         paint.setShader(null);
 
-        // Subtle crisp capsule border
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(1.4f * d);
-        paint.setColor(Color.argb(Math.round(55 * env), 255, 255, 255));
+        paint.setColor(Color.argb(Math.round(58 * env), 255, 255, 255));
         c.drawRoundRect(rect, 32f * d, 32f * d, paint);
 
-        // Left glowing bolt badge
         float badgeX = rect.left + 44f * d;
         drawSoftGlow(c, badgeX, cardY, 34f * d, primaryColor, 0.50f * env);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(withAlpha(primaryColor, 0.24f * env));
         c.drawCircle(badgeX, cardY, 22f * d, paint);
-        drawVectorBolt(c, badgeX, cardY, 22f * d * easeOutBack(p / 0.28f), env, false);
+        drawVectorBolt(c, badgeX, cardY, 22f * d * Math.max(0.1f, boltSpring.pos), env, false);
 
-        // Right clean Material typography
         float textX = badgeX + 34f * d;
-        int shown = displayLevel(p);
+        int shown = displayLevel();
         textPaint.setTextAlign(Paint.Align.LEFT);
         textPaint.setTextSize(28f * d);
         textPaint.setAlpha(Math.round(255 * env));
@@ -1064,7 +1294,7 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         if (showWatts && powerLabel != null && !powerLabel.isEmpty()) {
             subTextPaint.setTextAlign(Paint.Align.LEFT);
             subTextPaint.setTextSize(12f * d);
-            subTextPaint.setAlpha(Math.round(210 * env));
+            subTextPaint.setAlpha(Math.round(212 * env));
             c.drawText(powerLabel, textX, cardY + 20f * d, subTextPaint);
             subTextPaint.setTextAlign(Paint.Align.CENTER);
         }
@@ -1072,15 +1302,14 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
 
     private void drawWiredLiquidGlass(Canvas c, int w, int h, float cx, float portY,
                                       float d, float p, float sec, float env) {
-        float rise = easeOutBack(p / 0.28f);
-        float floatBob = (float) Math.sin(sec * 2.8f) * 5f * d;
+        float rise = heroSpring.pos;
+        float floatBob = bioBreath(sec, 0.7f) * 5.5f * d;
         float gy = portY - 40f * d - rise * (h * 0.30f) + floatBob;
         float r = 98f * d;
 
         drawPortAnchor(c, cx, portY, d, sec, env);
 
-        // Stretching translucent glass wake from port during rise
-        float wakeAlpha = (1f - smoothstep(0.18f, 0.55f, p)) * 0.55f * env;
+        float wakeAlpha = (1f - smootherstep(0.16f, 0.56f, p)) * 0.55f * env;
         if (wakeAlpha > 0.01f) {
             paint.setStyle(Paint.Style.FILL);
             paint.setShader(new LinearGradient(cx, portY, cx, gy + r * 0.6f,
@@ -1095,37 +1324,35 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
             paint.setShader(null);
         }
 
-        // Floating micro-droplets around the glass orb
-        for (int i = 0; i < 20; i++) {
-            float t = (sec * (0.4f + pSpeed[i] * 0.3f) + pPhase[i]) % 1f;
-            float dy = portY - t * (portY - gy + r * 1.1f);
-            float dx = cx + pSpread[i] * (r * 1.15f);
-            float dr = (2f + pSize[i] * 1.1f) * d;
-            float da = (float) Math.sin(t * Math.PI) * 0.65f * env;
+        // Drifting refractive micro-droplets
+        for (int i = 0; i < 24; i++) {
+            float u = clamp01(pLife[i] / Math.max(0.01f, pMaxLife[i]));
+            float da = (float) Math.pow(Math.sin(u * Math.PI), 1.3) * 0.68f * env;
+            if (da <= 0.01f) continue;
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(1.1f * d);
             paint.setColor(withAlpha(Color.WHITE, da));
-            c.drawCircle(dx, dy, dr, paint);
+            c.drawCircle(px[i], py[i], (1.8f + pSize[i] * 0.95f) * d, paint);
         }
 
-        drawLiquidGlassOrb(c, cx, gy, r, d, p, sec, env);
+        drawLiquidGlassOrb(c, cx, gy, r, d, sec, env);
     }
 
     private void drawWiredWarpDrive(Canvas c, int w, int h, float cx, float cy, float portY,
                                     float d, float p, float sec, float env) {
         drawPortAnchor(c, cx, portY, d, sec, env);
-        drawSoftGlow(c, cx, cy, 175f * d, primaryColor, 0.36f * env);
+        drawSoftGlow(c, cx, cy, 178f * d * (1f + 0.05f * bioBreath(sec, 0f)), primaryColor, 0.38f * env);
 
-        // 56 hyperspace vertical light-streaks accelerating upward
+        // Hyperspace vertical light-streaks with smooth fade envelopes
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
         for (int i = 0; i < PARTICLE_COUNT; i++) {
-            float t = (sec * (1.25f + pSpeed[i] * 1.1f) + pPhase[i]) % 1f;
-            float easeT = t * t; // accelerating warp speed
+            float t = (sec * (1.15f + pSpeed[i] * 0.95f) + pPhase[i]) % 1f;
+            float easeT = t * t;
             float sx = cx + pSpread[i] * (w * 0.48f);
             float sy = h - easeT * (h + 90f * d);
             float len = (24f + pDepth[i] * 78f) * d * (0.4f + t * 0.9f);
-            float alpha = (float) Math.sin(t * Math.PI) * (0.45f + pDepth[i] * 0.55f) * env;
+            float alpha = (float) Math.pow(Math.sin(t * Math.PI), 1.25) * (0.45f + pDepth[i] * 0.55f) * env;
             int col = (i % 4 == 0) ? Color.WHITE : (i % 2 == 0 ? primaryColor : secondaryColor);
 
             paint.setStrokeWidth((1.0f + pDepth[i] * 2.0f) * d);
@@ -1135,21 +1362,20 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         }
         paint.setShader(null);
 
-        // Sleek horizontal warp progress bar beneath readout
-        float barW = 160f * d * easeOutBack(p / 0.25f);
+        float barW = 160f * d * Math.max(0.1f, heroSpring.pos);
         float barY = cy + 62f * d;
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(4f * d);
         paint.setColor(withAlpha(primaryColor, 0.25f * env));
         c.drawLine(cx - barW * 0.5f, barY, cx + barW * 0.5f, barY, paint);
 
-        float fillW = barW * (level / 100f) * easeOutCubic(p / 0.40f);
+        float fillW = barW * (level / 100f) * clamp01(gaugeSpring.pos);
         paint.setShader(new LinearGradient(cx - barW * 0.5f, barY, cx - barW * 0.5f + fillW, barY,
                 withAlpha(primaryColor, env), withAlpha(hotColor, env), Shader.TileMode.CLAMP));
         c.drawLine(cx - barW * 0.5f, barY, cx - barW * 0.5f + fillW, barY, paint);
         paint.setShader(null);
 
-        drawCenterReadout(c, cx, cy - 8f * d, d, p, env, 44f, 12.5f, true);
+        drawCenterReadout(c, cx, cy - 8f * d, d, env, 44f, 12.5f, true);
     }
 
     private void drawWiredSonarPulse(Canvas c, int w, int h, float cx, float portY,
@@ -1157,38 +1383,24 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         drawPortAnchor(c, cx, portY, d, sec, env);
 
         float maxRad = Math.max(w * 0.62f, 290f * d);
-        // 5 concentric bloom sonar wavefronts radiating upward from USB-C
         for (int k = 0; k < 5; k++) {
-            float rp = (sec * 0.68f + k * 0.20f) % 1f;
+            float rp = (sec * 0.62f + k * 0.20f) % 1f;
             float rad = 28f * d + easeOutCubic(rp) * maxRad;
-            float alpha = (1f - rp) * env;
+            float alpha = smootherstep(0f, 0.12f, rp) * (1f - smootherstep(0.30f, 1f, rp)) * env;
             int col = (k % 2 == 0) ? primaryColor : secondaryColor;
 
             paint.setStyle(Paint.Style.STROKE);
             paint.setShader(null);
-            // Soft outer bloom arc
             paint.setStrokeWidth((12f * (1f - rp) + 2f) * d);
-            paint.setColor(withAlpha(col, alpha * 0.22f));
+            paint.setColor(withAlpha(col, alpha * 0.24f));
             c.drawCircle(cx, portY, rad, paint);
-            // Crisp leading wavefront
             paint.setStrokeWidth((3.2f * (1f - rp) + 1.0f) * d);
             paint.setColor(withAlpha(blendColor(col, Color.WHITE, 0.35f), alpha * 0.90f));
             c.drawCircle(cx, portY, rad, paint);
         }
 
-        // Rising harmonic particles along the sonar cone
-        paint.setStyle(Paint.Style.FILL);
-        for (int i = 0; i < 32; i++) {
-            float t = (sec * (0.55f + pSpeed[i] * 0.35f) + pPhase[i]) % 1f;
-            double ang = Math.toRadians(-90f + pSpread[i] * 58f);
-            float dist = (35f + t * 260f) * d;
-            float px = cx + (float) Math.cos(ang) * dist;
-            float py = portY + (float) Math.sin(ang) * dist;
-            paint.setColor(withAlpha(i % 2 == 0 ? hotColor : secondaryColor, (float) Math.sin(t * Math.PI) * 0.8f * env));
-            c.drawCircle(px, py, pSize[i] * 0.6f * d, paint);
-        }
-
-        drawCenterReadout(c, cx, portY - 195f * d, d, p, env, 42f, 12.5f, true);
+        drawDriftedParticles(c, 34, d, env, 0.82f);
+        drawCenterReadout(c, cx, portY - 195f * d, d, env, 42f, 12.5f, true);
     }
 
     // =========================================================================
@@ -1233,26 +1445,24 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
     }
 
     private void drawWirelessMagSafe(Canvas c, float cx, float cy, float d, float p, float sec, float env) {
-        float scale = easeOutBack(p / 0.26f);
-        float rad = 112f * d * scale;
+        float scale = Math.max(0.1f, heroSpring.pos);
+        float breath = 1f + 0.025f * bioBreath(sec, 0f);
+        float rad = 112f * d * scale * breath;
 
-        // Magnetic snap-in shockwave on entry
-        if (p < 0.45f) {
-            float sp = easeOutCubic(p / 0.45f);
+        // Smooth magnetic snap-in shockwave on entry
+        if (p < 0.48f) {
+            float sp = easeOutCubic(p / 0.48f);
+            float sa = smootherstep(0f, 0.08f, sp) * (1f - smootherstep(0.25f, 1f, sp)) * 0.85f * env;
             paint.setStyle(Paint.Style.STROKE);
             paint.setShader(null);
             paint.setStrokeWidth((5f * (1f - sp) + 1f) * d);
-            paint.setColor(withAlpha(hotColor, (1f - sp) * 0.85f * env));
+            paint.setColor(withAlpha(hotColor, sa));
             c.drawCircle(cx, cy, rad * (0.95f + sp * 0.72f), paint);
         }
 
-        // Deep lush MagSafe ambient halo
-        drawSoftGlow(c, cx, cy, rad * 1.75f, primaryColor, 0.52f * env);
-
-        // Frosted dark glass inner disc
+        drawSoftGlow(c, cx, cy, rad * 1.78f, primaryColor, 0.54f * env);
         drawFrostedGlassDisc(c, cx, cy, rad * 0.96f, d, env, 0.90f);
 
-        // Recessed track ring
         float arcR = rad - 13f * d;
         paint.setStyle(Paint.Style.STROKE);
         paint.setShader(null);
@@ -1260,17 +1470,14 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         paint.setColor(withAlpha(primaryColor, 0.18f * env));
         c.drawCircle(cx, cy, arcR, paint);
 
-        // Animated glowing progress arc
-        float sweep = Math.max(20f, 360f * (level / 100f) * easeOutCubic(p / 0.46f));
+        float sweep = Math.max(20f, 360f * (level / 100f) * clamp01(gaugeSpring.pos));
         rect.set(cx - arcR, cy - arcR, cx + arcR, cy + arcR);
         paint.setStrokeCap(Paint.Cap.ROUND);
 
-        // Bloom underlay arc
         paint.setStrokeWidth(22f * d);
         paint.setColor(withAlpha(primaryColor, 0.24f * env));
         c.drawArc(rect, -90f, sweep, false, paint);
 
-        // Crisp gradient arc
         paint.setStrokeWidth(11f * d);
         c.save();
         c.rotate(-90f, cx, cy);
@@ -1281,81 +1488,55 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         paint.setShader(null);
         c.restore();
 
-        // Bright leading tip flare on the progress arc
         double tipRad = Math.toRadians(-90f + sweep);
         float tipX = cx + (float) Math.cos(tipRad) * arcR;
         float tipY = cy + (float) Math.sin(tipRad) * arcR;
-        drawBloomCircle(c, tipX, tipY, 16f * d, hotColor, 0.85f * env);
+        drawBloomCircle(c, tipX, tipY, 16f * d, hotColor, 0.86f * env);
 
-        // Subtle MagSafe alignment pill notch at the bottom of the outer halo
         float notchY = cy + rad + 18f * d;
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(withAlpha(primaryColor, 0.55f * env));
+        paint.setColor(withAlpha(primaryColor, 0.56f * env));
         rect2.set(cx - 3.5f * d, notchY - 10f * d, cx + 3.5f * d, notchY + 10f * d);
         c.drawRoundRect(rect2, 3.5f * d, 3.5f * d, paint);
 
-        drawCenterReadout(c, cx, cy, d, p, env, 38f, 11.5f, true);
+        drawCenterReadout(c, cx, cy, d, env, 38f, 11.5f, true);
     }
 
     private void drawWirelessHyperOsVortex(Canvas c, float cx, float cy, float d, float p, float sec, float env) {
-        float scale = easeOutBack(p / 0.26f);
+        float scale = Math.max(0.1f, heroSpring.pos);
         float r1 = 102f * d * scale;
         float r2 = 128f * d * scale;
 
-        drawSoftGlow(c, cx, cy, r2 * 1.55f, primaryColor, 0.48f * env);
+        drawSoftGlow(c, cx, cy, r2 * (1.55f + 0.06f * bioBreath(sec, 0f)), primaryColor, 0.48f * env);
 
-        // 56 spiraling orbital particles accelerating inward around the wireless coil
-        for (int i = 0; i < PARTICLE_COUNT; i++) {
-            float t = (sec * (0.45f + pSpeed[i] * 0.45f) + pPhase[i]) % 1f;
-            float orbitR = (178f - t * 88f) * d * scale;
-            float angDeg = pAngle[i] + sec * (110f + (1f - t) * 140f) + t * 180f;
-            double a1 = Math.toRadians(angDeg);
-            double a2 = Math.toRadians(angDeg - 14f);
-            float px = cx + (float) Math.cos(a1) * orbitR;
-            float py = cy + (float) Math.sin(a1) * orbitR;
-            float tx = cx + (float) Math.cos(a2) * (orbitR + 6f * d);
-            float ty = cy + (float) Math.sin(a2) * (orbitR + 6f * d);
-            float alpha = (float) Math.sin(t * Math.PI) * 0.90f * env;
-            int col = (i % 3 == 0) ? hotColor : (i % 2 == 0 ? primaryColor : secondaryColor);
-
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(pSize[i] * 0.55f * d);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            paint.setColor(withAlpha(col, alpha * 0.65f));
-            c.drawLine(tx, ty, px, py, paint);
-
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(withAlpha(col, alpha));
-            c.drawCircle(px, py, pSize[i] * 0.65f * d, paint);
-        }
+        // Real orbital inertia particles spiraling into the wireless coil
+        drawDriftedParticles(c, PARTICLE_COUNT, d, env, 0.92f);
 
         drawFrostedGlassDisc(c, cx, cy, r1 * 0.90f, d, env, 0.85f);
-        drawBloomSweepRing(c, cx, cy, r1, 6.5f * d, sec * 270f, env, primaryColor, secondaryColor);
-        drawBloomSweepRing(c, cx, cy, r2, 3.5f * d, -sec * 185f + 90f, env * 0.85f, secondaryColor, accentColor);
+        drawBloomSweepRing(c, cx, cy, r1, 6.5f * d, sec * 255f, env, primaryColor, secondaryColor);
+        drawBloomSweepRing(c, cx, cy, r2, 3.5f * d, -sec * 175f + 90f, env * 0.85f, secondaryColor, accentColor);
 
-        drawCenterReadout(c, cx, cy, d, p, env, 38f, 11.5f, true);
+        drawCenterReadout(c, cx, cy, d, env, 38f, 11.5f, true);
     }
 
     private void drawWirelessColorOsOrb(Canvas c, float cx, float cy, float d, float p, float sec, float env) {
-        float scale = easeOutBack(p / 0.26f);
-        float breathe = 1f + 0.035f * (float) Math.sin(sec * 4.5f);
+        float scale = Math.max(0.1f, heroSpring.pos);
+        float breathe = 1f + 0.036f * bioBreath(sec, 0.4f);
         float r = 104f * d * scale * breathe;
 
-        // Expanding glossy surface ripples
         for (int k = 0; k < 4; k++) {
-            float rp = (sec * 0.72f + k * 0.25f) % 1f;
-            float rr = r * (0.92f + easeOutCubic(rp) * 0.82f);
+            float rp = (sec * 0.65f + k * 0.25f) % 1f;
+            float rr = r * (0.92f + easeOutCubic(rp) * 0.84f);
+            float ra = smootherstep(0f, 0.12f, rp) * (1f - smootherstep(0.32f, 1f, rp)) * 0.56f * env;
             paint.setStyle(Paint.Style.STROKE);
             paint.setShader(null);
             paint.setStrokeWidth((4f * (1f - rp) + 0.8f) * d);
-            paint.setColor(withAlpha(k % 2 == 0 ? hotColor : secondaryColor, (1f - rp) * 0.55f * env));
+            paint.setColor(withAlpha(k % 2 == 0 ? hotColor : secondaryColor, ra));
             c.drawCircle(cx, cy, rr, paint);
         }
 
-        // Rich multi-layer orb bloom
-        drawSoftGlow(c, cx, cy, r * 1.70f, primaryColor, 0.56f * env);
+        drawSoftGlow(c, cx, cy, r * 1.72f, primaryColor, 0.56f * env);
 
-        // Glossy liquid orb body
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(new RadialGradient(
                 cx - r * 0.25f, cy - r * 0.25f, r * 1.3f,
@@ -1369,14 +1550,13 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
                 Shader.TileMode.CLAMP));
         c.drawCircle(cx, cy, r, paint);
 
-        // Shimmering rotating liquid caustics inside orb
         c.save();
         path.reset();
         path.addCircle(cx, cy, r, Path.Direction.CW);
         c.clipPath(path);
         for (int i = 0; i < 3; i++) {
             c.save();
-            c.rotate(sec * (38f + i * 22f) * (i % 2 == 0 ? 1 : -1), cx, cy);
+            c.rotate(sec * (34f + i * 20f) * (i % 2 == 0 ? 1 : -1), cx, cy);
             paint.setShader(new RadialGradient(
                     cx + r * 0.28f, cy - r * 0.18f, r * 0.85f,
                     withAlpha(Color.WHITE, 0.26f * env), Color.TRANSPARENT, Shader.TileMode.CLAMP));
@@ -1387,7 +1567,6 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         c.restore();
         paint.setShader(null);
 
-        // Curved glossy specular crescent top-left
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeWidth(4.5f * d);
@@ -1395,30 +1574,19 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         rect.set(cx - r * 0.84f, cy - r * 0.84f, cx + r * 0.84f, cy + r * 0.84f);
         c.drawArc(rect, 205f, 58f, false, paint);
 
-        // Orbiting micro-droplets
-        paint.setStyle(Paint.Style.FILL);
-        for (int i = 0; i < 32; i++) {
-            double ang = Math.toRadians(pAngle[i] + sec * (40f + pSpeed[i] * 35f));
-            float dist = r * (1.12f + pDepth[i] * 0.35f) + (float) Math.sin(sec * 3f + i) * 6f * d;
-            float dx = cx + (float) Math.cos(ang) * dist;
-            float dy = cy + (float) Math.sin(ang) * dist;
-            paint.setColor(withAlpha(Color.WHITE, (0.35f + 0.45f * pDepth[i]) * env));
-            c.drawCircle(dx, dy, pSize[i] * 0.62f * d, paint);
-        }
-
-        drawCenterReadout(c, cx, cy, d, p, env, 40f, 11.5f, true);
+        drawDriftedParticles(c, 32, d, env, 0.78f);
+        drawCenterReadout(c, cx, cy, d, env, 40f, 11.5f, true);
     }
 
     private void drawWirelessNeonRadar(Canvas c, float cx, float cy, float d, float p, float sec, float env) {
-        float scale = easeOutBack(p / 0.24f);
+        float scale = Math.max(0.1f, heroSpring.pos);
         float rad = 118f * d * scale;
 
-        drawSoftGlow(c, cx, cy, rad * 1.55f, primaryColor, 0.40f * env);
+        drawSoftGlow(c, cx, cy, rad * (1.55f + 0.05f * bioBreath(sec, 0f)), primaryColor, 0.42f * env);
         drawFrostedGlassDisc(c, cx, cy, rad * 0.78f, d, env, 0.70f);
 
-        // Sweeping radar cone
         c.save();
-        c.rotate(sec * 145f, cx, cy);
+        c.rotate(sec * 138f, cx, cy);
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(new SweepGradient(cx, cy,
                 new int[]{Color.TRANSPARENT, Color.TRANSPARENT, withAlpha(primaryColor, 0.28f * env), withAlpha(hotColor, 0.52f * env)},
@@ -1427,7 +1595,6 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         paint.setShader(null);
         c.restore();
 
-        // 36 outer HUD compass ticks
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.BUTT);
         for (int i = 0; i < 36; i++) {
@@ -1441,20 +1608,17 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
                     cx + (float) Math.cos(a) * rOut, cy + (float) Math.sin(a) * rOut, paint);
         }
 
-        // 3 counter-rotating segmented cyber rings
         for (int ring = 0; ring < 3; ring++) {
             float rr = rad - ring * 14f * d;
-            float rot = (ring % 2 == 0 ? 1 : -1) * sec * (75f + ring * 45f);
+            float rot = (ring % 2 == 0 ? 1 : -1) * sec * (70f + ring * 42f);
             int col = (ring == 0) ? primaryColor : (ring == 1 ? secondaryColor : accentColor);
             rect.set(cx - rr, cy - rr, cx + rr, cy + rr);
 
-            // Bloom stroke
             paint.setStrokeWidth((8f - ring * 1.5f) * d);
             paint.setColor(withAlpha(col, 0.22f * env));
             for (int seg = 0; seg < 4; seg++) {
                 c.drawArc(rect, rot + seg * 90f, 54f, false, paint);
             }
-            // Crisp neon stroke
             paint.setStrokeWidth((3.2f - ring * 0.6f) * d);
             paint.setColor(withAlpha(blendColor(col, Color.WHITE, 0.25f), (0.95f - ring * 0.15f) * env));
             for (int seg = 0; seg < 4; seg++) {
@@ -1462,85 +1626,72 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
             }
         }
 
-        drawCenterReadout(c, cx, cy, d, p, env, 36f, 11f, true);
+        drawCenterReadout(c, cx, cy, d, env, 36f, 11f, true);
     }
 
     private void drawWirelessAuroraHalo(Canvas c, float cx, float cy, float d, float p, float sec, float env) {
-        float scale = easeOutBack(p / 0.28f);
+        float scale = Math.max(0.1f, heroSpring.pos);
         float baseR = 104f * d * scale;
 
-        drawSoftGlow(c, cx, cy, baseR * 1.90f, primaryColor, 0.48f * env);
+        drawSoftGlow(c, cx, cy, baseR * (1.92f + 0.08f * bioBreath(sec, 0f)), primaryColor, 0.48f * env);
 
-        // 4 undulating circular silk aurora ribbons
+        // 4 smooth quadratic-Bezier undulating silk aurora ribbons
         for (int layer = 0; layer < 4; layer++) {
             int col = (layer == 0) ? primaryColor : (layer == 1 ? secondaryColor : (layer == 2 ? accentColor : hotColor));
-            float phase = layer * 1.5f;
-            float rotSpd = (layer % 2 == 0 ? 1f : -1f) * (1.2f + layer * 0.35f);
+            float phase = layer * 1.55f;
+            float rotSpd = (layer % 2 == 0 ? 1f : -1f) * (1.15f + layer * 0.32f);
 
-            path.reset();
-            int pts = 64;
-            for (int i = 0; i <= pts; i++) {
-                float frac = i / (float) pts;
-                double ang = frac * Math.PI * 2.0;
-                float wobble = (float) Math.sin(ang * 3.0 + sec * rotSpd + phase) * 14f * d
-                        + (float) Math.cos(ang * 5.0 - sec * 1.8f + phase) * 7f * d;
-                float rr = baseR + (layer - 1.5f) * 10f * d + wobble;
-                float px = cx + (float) Math.cos(ang) * rr;
-                float py = cy + (float) Math.sin(ang) * rr;
-                if (i == 0) path.moveTo(px, py);
-                else path.lineTo(px, py);
-            }
-            path.close();
+            buildSmoothClosedBlobPath(path, cx, cy, baseR + (layer - 1.5f) * 10f * d,
+                    sec, phase, rotSpd, 13.5f * d, 6.5f * d, 48);
 
             paint.setStyle(Paint.Style.STROKE);
             paint.setShader(null);
-            // Wide silk veil
             paint.setStrokeWidth((20f - layer * 2.5f) * d);
             paint.setColor(withAlpha(col, 0.22f * env));
             c.drawPath(path, paint);
-            // Luminous thread
+
             paint.setStrokeWidth(2.4f * d);
-            paint.setColor(withAlpha(blendColor(col, Color.WHITE, 0.35f), 0.80f * env));
+            paint.setColor(withAlpha(blendColor(col, Color.WHITE, 0.35f), 0.82f * env));
             c.drawPath(path, paint);
         }
 
-        // Cosmic stardust orbiting around the aurora
-        paint.setStyle(Paint.Style.FILL);
-        for (int i = 0; i < 48; i++) {
-            double ang = Math.toRadians(pAngle[i] + sec * (18f + pSpeed[i] * 22f));
-            float dist = baseR * (0.95f + pDepth[i] * 0.65f);
-            float twinkle = 0.45f + 0.55f * (float) Math.sin(sec * 6f + i * 1.9f);
-            paint.setColor(withAlpha(i % 2 == 0 ? Color.WHITE : hotColor, twinkle * 0.85f * env));
-            c.drawCircle(cx + (float) Math.cos(ang) * dist, cy + (float) Math.sin(ang) * dist,
-                    pSize[i] * 0.58f * d, paint);
-        }
-
+        drawDriftedParticles(c, 46, d, env, 0.85f);
         drawFrostedGlassDisc(c, cx, cy, baseR * 0.86f, d, env, 0.72f);
-        drawCenterReadout(c, cx, cy, d, p, env, 38f, 11.5f, true);
+        drawCenterReadout(c, cx, cy, d, env, 38f, 11.5f, true);
     }
 
     private void drawWirelessPlasmaVortex(Canvas c, float cx, float cy, float d, float p, float sec, float env) {
-        float scale = easeOutBack(p / 0.25f);
+        float scale = Math.max(0.1f, heroSpring.pos);
         float coreR = 92f * d * scale;
 
-        drawBloomCircle(c, cx, cy, coreR * 1.85f, primaryColor, 0.62f * env);
+        drawBloomCircle(c, cx, cy, coreR * (1.85f + 0.06f * bioBreath(sec, 0f)), primaryColor, 0.62f * env);
 
-        // 4-arm rotating plasma vortex with layered bloom + white-hot core
+        // 4 smooth Bezier rotating plasma arms
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setShader(null);
         for (int arm = 0; arm < 4; arm++) {
             path.reset();
-            for (int s = 0; s <= 24; s++) {
-                float frac = s / 24f;
-                float jitter = (float) Math.sin(sec * 24f + s * 2.1f + arm * 3f) * (5f * d * frac);
-                double ang = Math.toRadians(arm * 90f + sec * 240f + frac * 165f);
+            float prevAx = 0f, prevAy = 0f;
+            for (int s = 0; s <= 22; s++) {
+                float frac = s / 22f;
+                float jitter = (float) Math.sin(sec * 18f + s * 2.0f + arm * 3f) * (4.5f * d * frac);
+                double ang = Math.toRadians(arm * 90f + sec * 225f + frac * 165f);
                 float rr = (48f + frac * 112f) * d * scale + jitter;
-                float px = cx + (float) Math.cos(ang) * rr;
-                float py = cy + (float) Math.sin(ang) * rr;
-                if (s == 0) path.moveTo(px, py);
-                else path.lineTo(px, py);
+                float x = cx + (float) Math.cos(ang) * rr;
+                float y = cy + (float) Math.sin(ang) * rr;
+                if (s == 0) {
+                    path.moveTo(x, y);
+                    prevAx = x;
+                    prevAy = y;
+                } else {
+                    path.quadTo(prevAx, prevAy, (prevAx + x) * 0.5f, (prevAy + y) * 0.5f);
+                    prevAx = x;
+                    prevAy = y;
+                }
             }
+            path.lineTo(prevAx, prevAy);
+
             int col = (arm % 2 == 0) ? primaryColor : secondaryColor;
             paint.setStrokeWidth(11f * d);
             paint.setColor(withAlpha(col, 0.26f * env));
@@ -1551,30 +1702,19 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
             c.drawPath(path, paint);
         }
 
-        // Swirling plasma sparks
-        paint.setStyle(Paint.Style.FILL);
-        for (int i = 0; i < 48; i++) {
-            float t = (sec * (0.65f + pSpeed[i] * 0.6f) + pPhase[i]) % 1f;
-            double ang = Math.toRadians(pAngle[i] + sec * 210f + t * 140f);
-            float dist = (76f + t * 98f) * d * scale;
-            paint.setColor(withAlpha(i % 3 == 0 ? Color.WHITE : primaryColor, (1f - t) * 0.90f * env));
-            c.drawCircle(cx + (float) Math.cos(ang) * dist, cy + (float) Math.sin(ang) * dist,
-                    pSize[i] * 0.62f * d, paint);
-        }
-
+        drawDriftedParticles(c, 48, d, env, 0.90f);
         drawFrostedGlassDisc(c, cx, cy, coreR * 0.92f, d, env, 0.78f);
-        drawBloomSweepRing(c, cx, cy, coreR, 4.5f * d, -sec * 280f, env, secondaryColor, hotColor);
-        drawCenterReadout(c, cx, cy, d, p, env, 38f, 11.5f, true);
+        drawBloomSweepRing(c, cx, cy, coreR, 4.5f * d, -sec * 265f, env, secondaryColor, hotColor);
+        drawCenterReadout(c, cx, cy, d, env, 38f, 11.5f, true);
     }
 
     private void drawWirelessPixelRing(Canvas c, float cx, float cy, float d, float p, float sec, float env) {
-        float scale = easeOutBack(p / 0.26f);
-        float rad = 102f * d * scale;
+        float scale = Math.max(0.1f, heroSpring.pos);
+        float rad = 102f * d * scale * (1f + 0.02f * bioBreath(sec, 0f));
 
-        drawSoftGlow(c, cx, cy, rad * 1.55f, primaryColor, 0.36f * env);
+        drawSoftGlow(c, cx, cy, rad * 1.55f, primaryColor, 0.38f * env);
         drawFrostedGlassDisc(c, cx, cy, rad, d, env, 0.65f);
 
-        // Clean Material Expressive track & animated progress ring
         float arcR = rad - 9f * d;
         paint.setStyle(Paint.Style.STROKE);
         paint.setShader(null);
@@ -1582,7 +1722,7 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         paint.setColor(withAlpha(primaryColor, 0.18f * env));
         c.drawCircle(cx, cy, arcR, paint);
 
-        float sweep = Math.max(16f, 360f * (level / 100f) * easeOutCubic(p / 0.45f));
+        float sweep = Math.max(16f, 360f * (level / 100f) * clamp01(gaugeSpring.pos));
         rect.set(cx - arcR, cy - arcR, cx + arcR, cy + arcR);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setShader(new LinearGradient(cx, cy - arcR, cx, cy + arcR,
@@ -1590,33 +1730,32 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         c.drawArc(rect, -90f, sweep, false, paint);
         paint.setShader(null);
 
-        drawCenterReadout(c, cx, cy, d, p, env, 38f, 11.5f, true);
+        drawCenterReadout(c, cx, cy, d, env, 38f, 11.5f, true);
     }
 
     private void drawWirelessLiquidGlass(Canvas c, float cx, float cy, float d, float p, float sec, float env) {
-        float scale = easeOutBack(p / 0.28f);
-        float r = 108f * d * scale;
+        float scale = Math.max(0.1f, heroSpring.pos);
+        float r = 108f * d * scale * (1f + 0.024f * bioBreath(sec, 0.5f));
 
-        // Subtle refractive ripple rings expanding from glass lens
         for (int k = 0; k < 3; k++) {
-            float rp = (sec * 0.58f + k * 0.33f) % 1f;
-            float rr = r * (0.98f + easeOutCubic(rp) * 0.65f);
+            float rp = (sec * 0.52f + k * 0.333f) % 1f;
+            float rr = r * (0.98f + easeOutCubic(rp) * 0.68f);
+            float ra = smootherstep(0f, 0.14f, rp) * (1f - smootherstep(0.32f, 1f, rp)) * env;
             paint.setStyle(Paint.Style.STROKE);
             paint.setShader(null);
             paint.setStrokeWidth(1.8f * d);
-            paint.setColor(Color.argb(Math.round((1f - rp) * 110 * env), 255, 255, 255));
+            paint.setColor(Color.argb(Math.round(115 * ra), 255, 255, 255));
             c.drawCircle(cx, cy, rr, paint);
         }
 
-        drawLiquidGlassOrb(c, cx, cy, r, d, p, sec, env);
+        drawLiquidGlassOrb(c, cx, cy, r, d, sec, env);
     }
 
-    private void drawLiquidGlassOrb(Canvas c, float cx, float cy, float r, float d, float p, float sec, float env) {
-        // Chromatic dispersion ambient halo (subtle primary + secondary offset)
-        drawSoftGlow(c, cx - 8f * d, cy - 6f * d, r * 1.55f, primaryColor, 0.38f * env);
-        drawSoftGlow(c, cx + 8f * d, cy + 6f * d, r * 1.55f, secondaryColor, 0.34f * env);
+    private void drawLiquidGlassOrb(Canvas c, float cx, float cy, float r, float d, float sec, float env) {
+        float breath = 1f + 0.05f * bioBreath(sec, 0.2f);
+        drawSoftGlow(c, cx - 8f * d, cy - 6f * d, r * 1.55f * breath, primaryColor, 0.38f * env);
+        drawSoftGlow(c, cx + 8f * d, cy + 6f * d, r * 1.55f * breath, secondaryColor, 0.34f * env);
 
-        // Translucent refractive glass body
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r,
                 new int[]{
@@ -1627,15 +1766,13 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
                 new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
         c.drawCircle(cx, cy, r, paint);
 
-        // Inner caustic light sheen slowly rotating
-        double ca = sec * 1.1;
+        double ca = sec * 1.05;
         float caX = cx + (float) Math.cos(ca) * r * 0.25f;
         float caY = cy + (float) Math.sin(ca) * r * 0.25f;
         paint.setShader(new RadialGradient(caX, caY, r * 0.95f,
                 withAlpha(hotColor, 0.30f * env), Color.TRANSPARENT, Shader.TileMode.CLAMP));
         c.drawCircle(cx, cy, r * 0.98f, paint);
 
-        // Specular chromatic glass rim
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(2.6f * d);
         paint.setShader(new SweepGradient(cx, cy,
@@ -1649,34 +1786,31 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         c.drawCircle(cx, cy, r, paint);
         paint.setShader(null);
 
-        // Crisp top-left glossy specular crescent
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeWidth(4.2f * d);
         paint.setColor(Color.argb(Math.round(195 * env), 255, 255, 255));
         rect.set(cx - r * 0.86f, cy - r * 0.86f, cx + r * 0.86f, cy + r * 0.86f);
         c.drawArc(rect, 202f, 54f, false, paint);
 
-        // Subtle bottom-right bounce light crescent
         paint.setStrokeWidth(2.4f * d);
         paint.setColor(withAlpha(secondaryColor, 0.72f * env));
         c.drawArc(rect, 25f, 45f, false, paint);
 
-        drawCenterReadout(c, cx, cy, d, p, env, 38f, 11.5f, true);
+        drawCenterReadout(c, cx, cy, d, env, 38f, 11.5f, true);
     }
 
     private void drawWirelessWarpTunnel(Canvas c, int w, int h, float cx, float cy,
                                         float d, float p, float sec, float env) {
-        float scale = easeOutBack(p / 0.25f);
+        float scale = Math.max(0.1f, heroSpring.pos);
         float coreR = 92f * d * scale;
         float maxDist = Math.max(w, h) * 0.56f;
 
-        drawSoftGlow(c, cx, cy, coreR * 1.90f, primaryColor, 0.45f * env);
+        drawSoftGlow(c, cx, cy, coreR * (1.90f + 0.06f * bioBreath(sec, 0f)), primaryColor, 0.46f * env);
 
-        // 56 3D perspective starfield streaks converging into the wireless coil
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
         for (int i = 0; i < PARTICLE_COUNT; i++) {
-            float t = (sec * (0.95f + pSpeed[i] * 0.85f) + pPhase[i]) % 1f;
+            float t = (sec * (0.88f + pSpeed[i] * 0.78f) + pPhase[i]) % 1f;
             float inv = 1f - t;
             double ang = Math.toRadians(pAngle[i]);
             float rOuter = coreR * 0.9f + inv * inv * maxDist;
@@ -1688,7 +1822,7 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
             float x2 = cx + (float) Math.cos(ang) * rInner;
             float y2 = cy + (float) Math.sin(ang) * rInner;
 
-            float alpha = (float) Math.sin(t * Math.PI) * 0.92f * env;
+            float alpha = (float) Math.pow(Math.sin(t * Math.PI), 1.25) * 0.92f * env;
             int col = (i % 4 == 0) ? Color.WHITE : (i % 2 == 0 ? primaryColor : secondaryColor);
             paint.setStrokeWidth((1.1f + (1f - inv) * 2.2f) * d);
             paint.setShader(new LinearGradient(x1, y1, x2, y2,
@@ -1697,30 +1831,28 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
         }
         paint.setShader(null);
 
-        // Event horizon glowing ring
         drawFrostedGlassDisc(c, cx, cy, coreR * 0.92f, d, env, 0.82f);
-        drawBloomSweepRing(c, cx, cy, coreR, 5f * d, sec * 220f, env, primaryColor, hotColor);
+        drawBloomSweepRing(c, cx, cy, coreR, 5f * d, sec * 210f, env, primaryColor, hotColor);
 
-        drawCenterReadout(c, cx, cy, d, p, env, 38f, 11.5f, true);
+        drawCenterReadout(c, cx, cy, d, env, 38f, 11.5f, true);
     }
 
     private void drawWirelessSonarCoil(Canvas c, float cx, float cy, float d, float p, float sec, float env) {
-        float scale = easeOutBack(p / 0.25f);
+        float scale = Math.max(0.1f, heroSpring.pos);
         float coreR = 88f * d * scale;
 
-        drawSoftGlow(c, cx, cy, coreR * 1.85f, primaryColor, 0.44f * env);
+        drawSoftGlow(c, cx, cy, coreR * (1.85f + 0.06f * bioBreath(sec, 0f)), primaryColor, 0.44f * env);
 
-        // 5 concentric magnetic sonar wavefronts radiating from center coil
         for (int k = 0; k < 5; k++) {
-            float rp = (sec * 0.65f + k * 0.20f) % 1f;
-            float rad = coreR * 0.88f + easeOutCubic(rp) * 155f * d;
-            float alpha = (1f - rp) * env;
+            float rp = (sec * 0.58f + k * 0.20f) % 1f;
+            float rad = coreR * 0.88f + easeOutCubic(rp) * 158f * d;
+            float alpha = smootherstep(0f, 0.12f, rp) * (1f - smootherstep(0.32f, 1f, rp)) * env;
             int col = (k % 2 == 0) ? primaryColor : secondaryColor;
 
             paint.setStyle(Paint.Style.STROKE);
             paint.setShader(null);
             paint.setStrokeWidth((10f * (1f - rp) + 2f) * d);
-            paint.setColor(withAlpha(col, alpha * 0.22f));
+            paint.setColor(withAlpha(col, alpha * 0.24f));
             c.drawCircle(cx, cy, rad, paint);
 
             paint.setStrokeWidth((3.0f * (1f - rp) + 0.9f) * d);
@@ -1728,18 +1860,10 @@ public final class ChargeAnimView extends View implements Choreographer.FrameCal
             c.drawCircle(cx, cy, rad, paint);
         }
 
-        // Orbiting harmonic pulse dots
-        paint.setStyle(Paint.Style.FILL);
-        for (int i = 0; i < 24; i++) {
-            double ang = Math.toRadians(i * 15f + sec * 32f);
-            float dist = coreR * 1.15f + (float) Math.sin(sec * 4f + i * 0.8f) * 8f * d;
-            paint.setColor(withAlpha(i % 2 == 0 ? hotColor : secondaryColor, 0.72f * env));
-            c.drawCircle(cx + (float) Math.cos(ang) * dist, cy + (float) Math.sin(ang) * dist, 2.2f * d, paint);
-        }
-
+        drawDriftedParticles(c, 28, d, env, 0.76f);
         drawFrostedGlassDisc(c, cx, cy, coreR * 0.94f, d, env, 0.80f);
-        drawBloomSweepRing(c, cx, cy, coreR, 4.2f * d, sec * 135f, env * 0.85f, primaryColor, secondaryColor);
-        drawCenterReadout(c, cx, cy, d, p, env, 38f, 11.5f, true);
+        drawBloomSweepRing(c, cx, cy, coreR, 4.2f * d, sec * 130f, env * 0.86f, primaryColor, secondaryColor);
+        drawCenterReadout(c, cx, cy, d, env, 38f, 11.5f, true);
     }
 
     private static void buildPolygonPath(Path out, float cx, float cy, float r, int sides, float startDeg) {

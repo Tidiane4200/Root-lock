@@ -23,6 +23,7 @@ public final class Entry implements IXposedHookLoadPackage {
                     try {
                         Application app = (Application) param.thisObject;
                         if (app == null || !SYSTEMUI.equals(app.getPackageName())) return;
+                        RemoteSettings.get(app);
                         if (hooked) return;
                         synchronized (Entry.class) {
                             if (hooked) return;

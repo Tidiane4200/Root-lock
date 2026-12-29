@@ -88,9 +88,11 @@ public final class VolumeOverlayView extends View implements Choreographer.Frame
         this.maxVolume = Math.max(1, maxLevel);
         int clamped = clampInt(level, 0, this.maxVolume);
         if (clamped == this.maxVolume && level >= this.maxVolume) {
-            stretchBias = Math.min(1f, stretchBias + 0.45f);
+            stretchBias = Math.min(1f, stretchBias + 0.55f);
+            fractionVel = Math.max(fractionVel, 0.85f);
         } else if (clamped == 0 && level <= 0) {
-            stretchBias = Math.max(-1f, stretchBias - 0.45f);
+            stretchBias = Math.max(-1f, stretchBias - 0.55f);
+            fractionVel = Math.min(fractionVel, -0.85f);
         }
         this.currentVolume = clamped;
         this.targetFraction = clamped / (float) this.maxVolume;
@@ -138,30 +140,37 @@ public final class VolumeOverlayView extends View implements Choreographer.Frame
         }
     }
 
+    public boolean isDismissing() {
+        return dismissing;
+    }
+
     @Override
     public void doFrame(long frameTimeNanos) {
         if (!running) return;
         float dt = lastFrameNs == 0L ? (1f / 120f) : (frameTimeNanos - lastFrameNs) / 1_000_000_000f;
         lastFrameNs = frameTimeNanos;
-        dt = Math.max(0.002f, Math.min(0.05f, dt));
+        dt = Math.max(0.002f, Math.min(0.033f, dt));
         animPhase += dt;
 
-        // Spring for volume level
+        // 2x sub-stepped spring integration for guaranteed stability at low fps
+        float subDt = dt * 0.5f;
         float kVol = dragging ? 420f : 260f;
-        float dVol = dragging ? 30f : 22f;
-        float accVol = (targetFraction - displayFraction) * kVol - fractionVel * dVol;
-        fractionVel += accVol * dt;
-        displayFraction += fractionVel * dt;
-        if (displayFraction < -0.06f) displayFraction = -0.06f;
-        if (displayFraction > 1.06f) displayFraction = 1.06f;
-
-        // Spring for appear/dismiss
+        float dVol = dragging ? 32f : 22f;
         float targetAppear = dismissing ? 0f : 1f;
         float kApp = dismissing ? 220f : 280f;
         float dApp = dismissing ? 26f : 23f;
-        float accApp = (targetAppear - appear) * kApp - appearVel * dApp;
-        appearVel += accApp * dt;
-        appear += appearVel * dt;
+
+        for (int s = 0; s < 2; s++) {
+            float accVol = (targetFraction - displayFraction) * kVol - fractionVel * dVol;
+            fractionVel = Math.max(-18f, Math.min(18f, fractionVel + accVol * subDt));
+            displayFraction += fractionVel * subDt;
+            if (displayFraction < -0.06f) displayFraction = -0.06f;
+            if (displayFraction > 1.06f) displayFraction = 1.06f;
+
+            float accApp = (targetAppear - appear) * kApp - appearVel * dApp;
+            appearVel = Math.max(-18f, Math.min(18f, appearVel + accApp * subDt));
+            appear += appearVel * subDt;
+        }
 
         // Relax stretch bias
         stretchBias *= (float) Math.exp(-10f * dt);

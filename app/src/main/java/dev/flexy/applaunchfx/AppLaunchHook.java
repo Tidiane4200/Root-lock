@@ -2,13 +2,12 @@ package dev.flexy.applaunchfx;
 
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
-import android.animation.AnimatorSet;
 import android.animation.TimeInterpolator;
-import android.animation.ValueAnimator;
 import android.app.ActivityOptions;
 import android.content.Context;
 import android.os.SystemClock;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.view.animation.PathInterpolator;
@@ -19,21 +18,10 @@ import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
 
 public final class AppLaunchHook {
-    private static final long LAUNCH_WINDOW_MS = 450L;
-    private static final long MIN_TARGET_DUR_MS = 120L;
-    private static final long MAX_TARGET_DUR_MS = 700L;
-
     private static volatile boolean installed = false;
-    private static volatile long lastIconTapMs = 0L;
+    private static volatile long lastOverlayLaunchMs = 0L;
     private static volatile WeakReference<Context> lastContextRef = new WeakReference<>(null);
     private static final WeakHashMap<View, Long> lastIconAnimMs = new WeakHashMap<>();
-
-    private static final ThreadLocal<Boolean> inAnimatorHook = new ThreadLocal<Boolean>() {
-        @Override
-        protected Boolean initialValue() {
-            return Boolean.FALSE;
-        }
-    };
 
     public static void install(ClassLoader cl) {
         if (installed) return;
@@ -43,7 +31,6 @@ public final class AppLaunchHook {
 
             hookIconPerformClick();
             hookActivityOptions();
-            hookAnimators();
         }
     }
 
@@ -54,7 +41,7 @@ public final class AppLaunchHook {
                 protected void beforeHookedMethod(MethodHookParam param) {
                     try {
                         View v = (View) param.thisObject;
-                        if (v == null || !isLauncherIconView(v)) return;
+                        if (v == null || !isLauncherAppIconView(v)) return;
                         Context ctx = v.getContext();
                         if (ctx != null) {
                             lastContextRef = new WeakReference<>(ctx.getApplicationContext() != null
@@ -63,9 +50,11 @@ public final class AppLaunchHook {
                         Settings cfg = RemoteSettings.get(ctx);
                         if (!cfg.enabled) return;
 
-                        lastIconTapMs = SystemClock.uptimeMillis();
                         if (cfg.iconFeedback) {
                             triggerIconTapAnim(v, cfg);
+                        }
+                        if (cfg.windowTransition) {
+                            triggerLaunchOverlay(v, cfg);
                         }
                     } catch (Throwable ignored) {
                     }
@@ -90,7 +79,16 @@ public final class AppLaunchHook {
                     Settings cfg = RemoteSettings.get(ctx);
                     if (!cfg.enabled) return;
 
-                    lastIconTapMs = SystemClock.uptimeMillis();
+                    // Fallback trigger if an icon launched via gesture/shortcut bypassing performClick
+                    if (source != null) {
+                        if (cfg.iconFeedback) {
+                            triggerIconTapAnim(source, cfg);
+                        }
+                        if (cfg.windowTransition) {
+                            triggerLaunchOverlay(source, cfg);
+                        }
+                    }
+
                     if (!cfg.windowTransition) return;
 
                     int startX = (Integer) param.args[1];
@@ -104,10 +102,6 @@ public final class AppLaunchHook {
                     int newH = Math.max(1, Math.round(height * scaleFactor));
                     int dx = (width - newW) / 2;
                     int dy = (height - newH) / 2;
-                    if (cfg.style == Settings.STYLE_SLIDE_ZOOM && source != null) {
-                        float density = source.getResources().getDisplayMetrics().density;
-                        dy += Math.round(10f * density);
-                    }
                     param.args[1] = startX + dx;
                     param.args[2] = startY + dy;
                     param.args[3] = newW;
@@ -138,68 +132,25 @@ public final class AppLaunchHook {
         }
     }
 
-    private static void hookAnimators() {
-        XC_MethodHook durationHook = new XC_MethodHook() {
-            @Override
-            protected void beforeHookedMethod(MethodHookParam param) {
-                if (Boolean.TRUE.equals(inAnimatorHook.get())) return;
-                try {
-                    long now = SystemClock.uptimeMillis();
-                    if (now - lastIconTapMs > LAUNCH_WINDOW_MS) return;
-
-                    long origDur = (Long) param.args[0];
-                    if (origDur < MIN_TARGET_DUR_MS || origDur > MAX_TARGET_DUR_MS) return;
-
-                    Settings cfg = RemoteSettings.get(lastContextRef.get());
-                    if (!cfg.enabled || !cfg.windowTransition) return;
-
-                    long scaled = computeDuration(origDur, cfg);
-                    param.args[0] = scaled;
-                    param.setObjectExtra("alfx_apply", cfg);
-                } catch (Throwable ignored) {
-                }
-            }
-
-            @Override
-            protected void afterHookedMethod(MethodHookParam param) {
-                if (Boolean.TRUE.equals(inAnimatorHook.get())) return;
-                try {
-                    Object extra = param.getObjectExtra("alfx_apply");
-                    if (!(extra instanceof Settings)) return;
-                    Settings cfg = (Settings) extra;
-                    if (!(param.thisObject instanceof Animator)) return;
-
-                    inAnimatorHook.set(Boolean.TRUE);
-                    try {
-                        ((Animator) param.thisObject).setInterpolator(buildInterpolator(cfg));
-                    } finally {
-                        inAnimatorHook.set(Boolean.FALSE);
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
-        };
-
-        try {
-            XposedHelpers.findAndHookMethod(ValueAnimator.class, "setDuration", long.class, durationHook);
-        } catch (Throwable t) {
-            XposedBridge.log("AppLaunchFX: hook ValueAnimator.setDuration failed: " + t);
-        }
-
-        try {
-            XposedHelpers.findAndHookMethod(AnimatorSet.class, "setDuration", long.class, durationHook);
-        } catch (Throwable t) {
-            XposedBridge.log("AppLaunchFX: hook AnimatorSet.setDuration failed: " + t);
-        }
-    }
-
-    private static boolean isLauncherIconView(View v) {
+    private static boolean isLauncherAppIconView(View v) {
         if (v == null) return false;
         String name = v.getClass().getName();
+        // Exclude folder icons so FolderFlow owns folder interactions cleanly
+        if (name.contains("Folder")) return false;
         return name.contains("IconView")
                 || name.contains("AppIcon")
                 || name.contains("Shortcut")
                 || name.contains("BubbleTextView");
+    }
+
+    private static void triggerLaunchOverlay(final View source, final Settings cfg) {
+        try {
+            long now = SystemClock.uptimeMillis();
+            if (now - lastOverlayLaunchMs < 180L) return;
+            lastOverlayLaunchMs = now;
+            LaunchFxOverlayView.playOnWindow(source, cfg);
+        } catch (Throwable ignored) {
+        }
     }
 
     private static void triggerIconTapAnim(final View v, final Settings cfg) {
@@ -207,7 +158,7 @@ public final class AppLaunchHook {
             long now = SystemClock.uptimeMillis();
             synchronized (lastIconAnimMs) {
                 Long prev = lastIconAnimMs.get(v);
-                if (prev != null && now - prev < 150L) return;
+                if (prev != null && now - prev < 180L) return;
                 lastIconAnimMs.put(v, now);
             }
             animateIconTap(v, cfg);
@@ -217,59 +168,8 @@ public final class AppLaunchHook {
 
     public static long computeDuration(long baseMs, Settings cfg) {
         if (cfg == null) return baseMs;
-        float styleMult;
-        switch (cfg.style) {
-            case Settings.STYLE_HYPEROS_SPRING:
-                styleMult = 0.88f;
-                break;
-            case Settings.STYLE_IOS_FLUID:
-                styleMult = 1.00f;
-                break;
-            case Settings.STYLE_ULTRA_SNAPPY:
-                styleMult = 0.60f;
-                break;
-            case Settings.STYLE_CINEMA_FADE:
-                styleMult = 1.18f;
-                break;
-            case Settings.STYLE_ELASTIC_POP:
-                styleMult = 1.05f;
-                break;
-            case Settings.STYLE_SLIDE_ZOOM:
-                styleMult = 0.94f;
-                break;
-            default:
-                styleMult = 1.00f;
-                break;
-        }
-        long scaled = Math.round(baseMs * styleMult * (cfg.speedPercent / 100f));
-        return Math.max(70L, Math.min(1100L, scaled));
-    }
-
-    public static TimeInterpolator buildInterpolator(Settings cfg) {
-        if (cfg == null) return new DecelerateInterpolator(2.0f);
-        float b = cfg.bounce / 100f; // 0..1
-        switch (cfg.style) {
-            case Settings.STYLE_HYPEROS_SPRING:
-                if (b > 0.08f) {
-                    return new OvershootInterpolator(0.45f + b * 1.15f);
-                }
-                return new PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f);
-            case Settings.STYLE_IOS_FLUID:
-                return new PathInterpolator(0.20f, 0.92f, 0.25f, 1.0f);
-            case Settings.STYLE_ULTRA_SNAPPY:
-                return new DecelerateInterpolator(2.4f);
-            case Settings.STYLE_CINEMA_FADE:
-                return new PathInterpolator(0.16f, 0.88f, 0.32f, 1.0f);
-            case Settings.STYLE_ELASTIC_POP:
-                return new OvershootInterpolator(0.95f + b * 1.75f);
-            case Settings.STYLE_SLIDE_ZOOM:
-                if (b > 0.25f) {
-                    return new OvershootInterpolator(0.30f + b * 0.85f);
-                }
-                return new PathInterpolator(0.18f, 0.95f, 0.28f, 1.0f);
-            default:
-                return new DecelerateInterpolator(2.0f);
-        }
+        long scaled = Math.round(baseMs * (cfg.speedPercent / 100f));
+        return Math.max(80L, Math.min(900L, scaled));
     }
 
     public static void animateIconTap(final View icon, final Settings cfg) {
@@ -280,44 +180,42 @@ public final class AppLaunchHook {
 
             float density = icon.getResources().getDisplayMetrics().density;
             float b = cfg.bounce / 100f;
-            long pressDur = Math.max(45L, Math.round(65L * (cfg.speedPercent / 100f)));
-            long releaseDur = Math.max(95L, computeDuration(210L, cfg));
+            long pressDur = Math.max(40L, Math.round(62L * (cfg.speedPercent / 100f)));
+            long releaseDur = Math.max(105L, computeDuration(220L, cfg));
 
             float pressScale;
             float liftY = 0f;
+            float spinDeg = 0f;
             TimeInterpolator releaseInterp;
 
             switch (cfg.style) {
-                case Settings.STYLE_HYPEROS_SPRING:
-                    pressScale = 0.86f;
-                    releaseInterp = new OvershootInterpolator(0.9f + b * 1.3f);
+                case Settings.STYLE_PORTAL_RIPPLE:
+                    pressScale = 0.84f;
+                    releaseInterp = new OvershootInterpolator(1.0f + b * 1.4f);
                     break;
-                case Settings.STYLE_IOS_FLUID:
-                    pressScale = 0.90f;
-                    releaseInterp = new PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f);
+                case Settings.STYLE_VORTEX_BLOOM:
+                    pressScale = 0.82f;
+                    spinDeg = -9f;
+                    releaseInterp = new OvershootInterpolator(1.1f + b * 1.5f);
                     break;
-                case Settings.STYLE_ULTRA_SNAPPY:
-                    pressScale = 0.91f;
-                    pressDur = 38L;
-                    releaseDur = Math.max(75L, Math.round(releaseDur * 0.7f));
-                    releaseInterp = new DecelerateInterpolator(2.4f);
+                case Settings.STYLE_WARP_TUNNEL:
+                    pressScale = 0.78f;
+                    releaseInterp = new PathInterpolator(0.20f, 1.0f, 0.30f, 1.0f);
                     break;
-                case Settings.STYLE_CINEMA_FADE:
-                    pressScale = 0.92f;
-                    releaseInterp = new PathInterpolator(0.16f, 0.88f, 0.32f, 1.0f);
-                    break;
-                case Settings.STYLE_ELASTIC_POP:
+                case Settings.STYLE_LIQUID_SPLASH:
                     pressScale = 0.80f;
-                    releaseInterp = new OvershootInterpolator(1.4f + b * 1.8f);
+                    releaseInterp = new OvershootInterpolator(1.35f + b * 1.65f);
                     break;
-                case Settings.STYLE_SLIDE_ZOOM:
-                    pressScale = 0.88f;
-                    liftY = -5f * density;
-                    releaseInterp = new OvershootInterpolator(0.6f + b * 0.9f);
+                case Settings.STYLE_PRISM_BURST:
+                    pressScale = 0.86f;
+                    liftY = -4f * density;
+                    releaseInterp = new OvershootInterpolator(0.95f + b * 1.25f);
                     break;
+                case Settings.STYLE_HYPEROS_KINETIC:
                 default:
-                    pressScale = 0.88f;
-                    releaseInterp = new OvershootInterpolator(0.8f + b);
+                    pressScale = 0.85f;
+                    liftY = -5f * density;
+                    releaseInterp = new OvershootInterpolator(1.15f + b * 1.45f);
                     break;
             }
 
@@ -328,9 +226,9 @@ public final class AppLaunchHook {
                     .scaleX(pressScale)
                     .scaleY(pressScale)
                     .translationY(liftY)
-                    .alpha(cfg.style == Settings.STYLE_CINEMA_FADE ? 0.78f : 0.94f)
+                    .rotation(spinDeg)
                     .setDuration(pressDur)
-                    .setInterpolator(new DecelerateInterpolator(1.6f))
+                    .setInterpolator(new DecelerateInterpolator(1.7f))
                     .setListener(new AnimatorListenerAdapter() {
                         private boolean cancelled = false;
 
@@ -351,7 +249,7 @@ public final class AppLaunchHook {
                                         .scaleX(1f)
                                         .scaleY(1f)
                                         .translationY(0f)
-                                        .alpha(1f)
+                                        .rotation(0f)
                                         .setDuration(fReleaseDur)
                                         .setInterpolator(fReleaseInterp)
                                         .setListener(new AnimatorListenerAdapter() {
@@ -377,123 +275,30 @@ public final class AppLaunchHook {
         }
     }
 
-    public static void animateMockAppLaunch(final View icon, final View appCard, final Settings cfg) {
-        if (appCard == null || cfg == null) return;
+    /**
+     * Live preview helper used by SettingsActivity: triggers both the elastic icon pop
+     * and the exact same LaunchFxOverlayView inside the preview phone stage.
+     */
+    public static void playLivePreview(final View icon, final ViewGroup fxContainer, final Settings cfg) {
+        if (cfg == null) return;
         try {
             if (icon != null && cfg.iconFeedback) {
                 animateIconTap(icon, cfg);
             }
-
-            appCard.animate().cancel();
-            resetView(appCard);
-            appCard.setVisibility(View.VISIBLE);
-
-            float density = appCard.getResources().getDisplayMetrics().density;
-            float startScale = cfg.scaleStart / 100f;
-            long openDur = computeDuration(310L, cfg);
-            TimeInterpolator interp = buildInterpolator(cfg);
-
-            float startAlpha = 0.20f;
-            float startTransY = 0f;
-
-            switch (cfg.style) {
-                case Settings.STYLE_HYPEROS_SPRING:
-                    startAlpha = 0.25f;
-                    startTransY = 12f * density;
-                    break;
-                case Settings.STYLE_IOS_FLUID:
-                    startAlpha = 0.15f;
-                    startTransY = 6f * density;
-                    break;
-                case Settings.STYLE_ULTRA_SNAPPY:
-                    startAlpha = 0.55f;
-                    startTransY = 4f * density;
-                    break;
-                case Settings.STYLE_CINEMA_FADE:
-                    startAlpha = 0.0f;
-                    startTransY = 8f * density;
-                    break;
-                case Settings.STYLE_ELASTIC_POP:
-                    startAlpha = 0.18f;
-                    startTransY = 10f * density;
-                    break;
-                case Settings.STYLE_SLIDE_ZOOM:
-                    startAlpha = 0.10f;
-                    startTransY = 38f * density;
-                    break;
-                default:
-                    break;
+            if (fxContainer != null && cfg.windowTransition) {
+                float cx = fxContainer.getWidth() * 0.5f;
+                float cy = fxContainer.getHeight() * 0.58f;
+                if (icon != null && icon.getWidth() > 0) {
+                    int[] iconLoc = new int[2];
+                    int[] stageLoc = new int[2];
+                    icon.getLocationInWindow(iconLoc);
+                    fxContainer.getLocationInWindow(stageLoc);
+                    cx = (iconLoc[0] - stageLoc[0]) + icon.getWidth() * 0.5f;
+                    cy = (iconLoc[1] - stageLoc[1]) + icon.getHeight() * 0.5f;
+                }
+                LaunchFxOverlayView.playInContainer(fxContainer, cx, cy, cfg);
             }
-
-            if (!cfg.windowTransition) {
-                startScale = 0.95f;
-                startAlpha = 0.6f;
-                startTransY = 0f;
-                openDur = 160L;
-                interp = new DecelerateInterpolator(1.8f);
-            }
-
-            appCard.setScaleX(startScale);
-            appCard.setScaleY(startScale);
-            appCard.setAlpha(startAlpha);
-            appCard.setTranslationY(startTransY);
-
-            final float fEndScale = Math.min(0.92f, startScale);
-            final float fEndTransY = startTransY * 0.7f;
-            final long closeDur = Math.max(110L, Math.round(openDur * 0.78f));
-
-            appCard.animate()
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .alpha(1f)
-                    .translationY(0f)
-                    .setDuration(openDur)
-                    .setInterpolator(interp)
-                    .setListener(new AnimatorListenerAdapter() {
-                        private boolean cancelled = false;
-
-                        @Override
-                        public void onAnimationCancel(Animator animation) {
-                            cancelled = true;
-                        }
-
-                        @Override
-                        public void onAnimationEnd(Animator animation) {
-                            if (cancelled) return;
-                            appCard.postDelayed(() -> {
-                                try {
-                                    appCard.animate()
-                                            .scaleX(fEndScale)
-                                            .scaleY(fEndScale)
-                                            .alpha(0f)
-                                            .translationY(fEndTransY)
-                                            .setDuration(closeDur)
-                                            .setInterpolator(new DecelerateInterpolator(2.0f))
-                                            .setListener(new AnimatorListenerAdapter() {
-                                                @Override
-                                                public void onAnimationEnd(Animator a) {
-                                                    appCard.setVisibility(View.INVISIBLE);
-                                                    resetView(appCard);
-                                                }
-
-                                                @Override
-                                                public void onAnimationCancel(Animator a) {
-                                                    appCard.setVisibility(View.INVISIBLE);
-                                                    resetView(appCard);
-                                                }
-                                            })
-                                            .start();
-                                } catch (Throwable ignored) {
-                                    appCard.setVisibility(View.INVISIBLE);
-                                    resetView(appCard);
-                                }
-                            }, 520L);
-                        }
-                    })
-                    .start();
         } catch (Throwable ignored) {
-            appCard.setVisibility(View.INVISIBLE);
-            resetView(appCard);
         }
     }
 
@@ -502,8 +307,9 @@ public final class AppLaunchHook {
         try {
             v.setScaleX(1f);
             v.setScaleY(1f);
-            v.setAlpha(1f);
             v.setTranslationY(0f);
+            v.setRotation(0f);
+            v.setAlpha(1f);
         } catch (Throwable ignored) {
         }
     }

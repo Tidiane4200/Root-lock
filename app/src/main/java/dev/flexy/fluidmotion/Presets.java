@@ -290,6 +290,15 @@ public final class Presets {
     private Presets() {
     }
 
+    public static boolean isAnyEnabled(android.content.Context ctx) {
+        if (ctx == null) return false;
+        SharedPreferences prefs = ctx.getSharedPreferences(Settings.FILE, android.content.Context.MODE_PRIVATE);
+        return prefs.getBoolean(Settings.UNLOCK_ENABLED, Settings.DEF_UNLOCK_ENABLED)
+                || prefs.getBoolean(Settings.APP_ENABLED, Settings.DEF_APP_ENABLED)
+                || prefs.getBoolean(Settings.SHADE_QS, Settings.DEF_SHADE_QS)
+                || prefs.getBoolean(Settings.SHADE_NOTIF, Settings.DEF_SHADE_NOTIF);
+    }
+
     public static void disableAll(android.content.Context ctx) {
         if (ctx == null) return;
         SharedPreferences prefs = ctx.getSharedPreferences(Settings.FILE, android.content.Context.MODE_PRIVATE);
@@ -303,6 +312,85 @@ public final class Presets {
             ctx.getContentResolver().notifyChange(Settings.URI, null);
         } catch (Throwable ignored) {
         }
+    }
+
+    public static boolean applyPresetToEnabledOnly(android.content.Context ctx, String id) {
+        if (ctx == null || id == null) return false;
+        Preset p = findById(id);
+        if (p == null) return false;
+        SharedPreferences prefs = ctx.getSharedPreferences(Settings.FILE, android.content.Context.MODE_PRIVATE);
+        boolean uOn = prefs.getBoolean(Settings.UNLOCK_ENABLED, Settings.DEF_UNLOCK_ENABLED);
+        boolean aOn = prefs.getBoolean(Settings.APP_ENABLED, Settings.DEF_APP_ENABLED);
+        boolean qsOn = prefs.getBoolean(Settings.SHADE_QS, Settings.DEF_SHADE_QS);
+        boolean notifOn = prefs.getBoolean(Settings.SHADE_NOTIF, Settings.DEF_SHADE_NOTIF);
+        if (!uOn && !aOn && !qsOn && !notifOn) return false;
+
+        SharedPreferences.Editor ed = prefs.edit();
+        ed.putString(Settings.ACTIVE_PRESET, p.id);
+
+        if (uOn) {
+            ed.putInt(Settings.UNLOCK_MODEL, p.uModel);
+            ed.putInt(Settings.UNLOCK_DURATION, p.uDur);
+            ed.putInt(Settings.UNLOCK_BOUNCE, p.uBounce);
+            ed.putInt(Settings.UNLOCK_STIFFNESS, p.uStiff);
+            ed.putInt(Settings.UNLOCK_DAMPING, p.uDamp);
+            ed.putInt(Settings.UNLOCK_ORIGIN, p.uOrigin);
+            ed.putInt(Settings.UNLOCK_ORDER, p.uOrder);
+            ed.putInt(Settings.UNLOCK_STAGGER, p.uStagger);
+            ed.putInt(Settings.UNLOCK_SCALE, p.uScale);
+            ed.putInt(Settings.UNLOCK_ANCHOR, p.uAnchor);
+            ed.putInt(Settings.UNLOCK_DEPTH, p.uDepth);
+            ed.putInt(Settings.UNLOCK_TX, p.uTx);
+            ed.putInt(Settings.UNLOCK_TY, p.uTy);
+            ed.putInt(Settings.UNLOCK_ROTATION, p.uRot);
+            ed.putInt(Settings.UNLOCK_START_ALPHA, p.uStartAlpha);
+            ed.putInt(Settings.UNLOCK_FADE, p.uFade);
+            ed.putInt(Settings.UNLOCK_SPIRAL, p.uSpiral);
+            ed.putInt(Settings.UNLOCK_WAVE, p.uWave);
+            ed.putInt(Settings.UNLOCK_TILT3D, p.uTilt3d);
+        }
+
+        if (aOn) {
+            ed.putInt(Settings.APP_MODEL, p.aModel);
+            ed.putInt(Settings.APP_ZOOM_DURATION, p.aDur);
+            ed.putInt(Settings.APP_BOUNCE, p.aBounce);
+            ed.putInt(Settings.APP_STIFFNESS, p.aStiff);
+            ed.putInt(Settings.APP_DAMPING, p.aDamp);
+            ed.putInt(Settings.APP_ORIGIN, p.aOrigin);
+            ed.putInt(Settings.APP_ZOOM_SCALE, p.aScale);
+            ed.putInt(Settings.APP_TX, p.aTx);
+            ed.putInt(Settings.APP_TY, p.aTy);
+            ed.putInt(Settings.APP_ROTATION, p.aRot);
+            ed.putInt(Settings.APP_START_ALPHA, p.aStartAlpha);
+            ed.putInt(Settings.APP_FADE, p.aFade);
+        }
+
+        if (qsOn || notifOn) {
+            ed.putInt(Settings.SHADE_MODEL, p.sModel);
+            ed.putInt(Settings.SHADE_DURATION, p.sDur);
+            ed.putInt(Settings.SHADE_BOUNCE, p.sBounce);
+            ed.putInt(Settings.SHADE_STIFFNESS, p.sStiff);
+            ed.putInt(Settings.SHADE_DAMPING, p.sDamp);
+            ed.putInt(Settings.SHADE_ORIGIN, p.sOrigin);
+            ed.putInt(Settings.SHADE_ORDER, p.sOrder);
+            ed.putInt(Settings.SHADE_STAGGER, p.sStagger);
+            ed.putInt(Settings.SHADE_SCALE, p.sScale);
+            ed.putInt(Settings.SHADE_TX, p.sTx);
+            ed.putInt(Settings.SHADE_TY, p.sTy);
+            ed.putInt(Settings.SHADE_ROTATION, p.sRot);
+            ed.putInt(Settings.SHADE_START_ALPHA, p.sStartAlpha);
+            ed.putInt(Settings.SHADE_FADE, p.sFade);
+            ed.putInt(Settings.SHADE_SPIRAL, p.sSpiral);
+            ed.putInt(Settings.SHADE_WAVE, p.sWave);
+            ed.putInt(Settings.SHADE_TILT3D, p.sTilt3d);
+        }
+
+        ed.apply();
+        try {
+            ctx.getContentResolver().notifyChange(Settings.URI, null);
+        } catch (Throwable ignored) {
+        }
+        return true;
     }
 
     public static boolean applyPresetById(android.content.Context ctx, String id) {

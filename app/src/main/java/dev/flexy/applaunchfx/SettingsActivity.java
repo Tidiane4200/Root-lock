@@ -3,12 +3,14 @@ package dev.flexy.applaunchfx;
 import android.app.Activity;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -24,9 +26,8 @@ public final class SettingsActivity extends Activity {
     private final List<TextView> styleChecks = new ArrayList<>();
 
     private View previewAppIcon;
-    private LinearLayout previewAppCard;
-    private TextView previewAppTitle;
-    private TextView previewAppMeta;
+    private FrameLayout previewFxLayer;
+    private TextView previewStyleBadge;
 
     private int colorBg;
     private int colorCard;
@@ -68,20 +69,20 @@ public final class SettingsActivity extends Activity {
         root.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Animations d'ouverture d'applications 120Hz & retour tactile pour One UI Home");
+        subtitle.setText("Effets visuels 120Hz plein écran & ressort tactile au lancement d'applications");
         subtitle.setTextSize(13);
         subtitle.setTextColor(colorSub);
         subtitle.setPadding(0, dp(4), 0, dp(16));
         root.addView(subtitle);
 
-        // Interactive live preview card
+        // Interactive live preview card (renders exact LaunchFxOverlayView)
         root.addView(buildPreviewCard(dark));
 
         // Master enable toggle
         LinearLayout mainCard = makeCard();
         mainCard.addView(makeSwitchRow(
                 "Activer AppLaunchFX",
-                "Personnalise les animations de lancement d'apps sur One UI Home",
+                "Joue l'effet lumineux 120Hz et le ressort d'icône sur One UI Home",
                 cfg.enabled,
                 checked -> {
                     cfg.enabled = checked;
@@ -90,7 +91,7 @@ public final class SettingsActivity extends Activity {
         root.addView(mainCard);
 
         // Style selector cards
-        root.addView(makeSectionTitle("Style d'animation"));
+        root.addView(makeSectionTitle("Effet de lancement 120Hz"));
         LinearLayout stylesBox = makeCard();
         stylesBox.setPadding(dp(10), dp(10), dp(10), dp(10));
         for (int i = 0; i < Settings.STYLE_NAMES.length; i++) {
@@ -248,7 +249,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout togglesCard = makeCard();
         togglesCard.addView(makeSwitchRow(
                 "Retour tactile des icônes",
-                "Effet ressort instantané 120Hz lors de l'appui sur une icône d'application",
+                "Anticipation ressort 120Hz instantanée lors de l'appui sur une icône",
                 cfg.iconFeedback,
                 checked -> {
                     cfg.iconFeedback = checked;
@@ -266,8 +267,8 @@ public final class SettingsActivity extends Activity {
         togglesCard.addView(divider);
 
         togglesCard.addView(makeSwitchRow(
-                "Transition d'ouverture de fenêtre",
-                "Applique la courbe, l'échelle et la vitesse choisies au lancement d'app",
+                "Effet plein écran au lancement",
+                "Déploie le calque lumineux 120Hz depuis le centre exact de l'icône",
                 cfg.windowTransition,
                 checked -> {
                     cfg.windowTransition = checked;
@@ -278,7 +279,7 @@ public final class SettingsActivity extends Activity {
 
         // Tip
         TextView tip = new TextView(this);
-        tip.setText("Active le module dans LSPosed (scope : One UI Home), puis redémarre One UI Home une fois. Les réglages s'appliquent ensuite en direct !");
+        tip.setText("Active le module dans LSPosed (scope : One UI Home), puis redémarre One UI Home une fois. Les effets s'appliquent ensuite en direct !");
         tip.setTextSize(12);
         tip.setTextColor(colorSub);
         tip.setPadding(dp(4), dp(8), dp(4), 0);
@@ -292,20 +293,27 @@ public final class SettingsActivity extends Activity {
         wrapper.setGravity(Gravity.CENTER_HORIZONTAL);
         wrapper.setPadding(dp(16), dp(16), dp(16), dp(16));
 
-        // Miniature phone mockup
-        FrameLayout phone = new FrameLayout(this);
+        // Miniature phone mockup with dark OLED wallpaper so 120Hz light FX shine clearly
+        final FrameLayout phone = new FrameLayout(this);
         phone.setClipChildren(true);
         phone.setClipToPadding(true);
+        final float phoneRadius = dp(26);
+        phone.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), phoneRadius);
+            }
+        });
+        phone.setClipToOutline(true);
+
         GradientDrawable phoneBg = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                dark
-                        ? new int[] { Color.parseColor("#141B29"), Color.parseColor("#0F172A") }
-                        : new int[] { Color.parseColor("#DBEAFE"), Color.parseColor("#EFF6FF") });
-        phoneBg.setCornerRadius(dp(26));
-        phoneBg.setStroke(dp(2), dark ? Color.parseColor("#334155") : Color.parseColor("#94A3B8"));
+                new int[] { Color.parseColor("#0B1120"), Color.parseColor("#111C33"), Color.parseColor("#0A0F1C") });
+        phoneBg.setCornerRadius(phoneRadius);
+        phoneBg.setStroke(dp(2), dark ? Color.parseColor("#334155") : Color.parseColor("#64748B"));
         phone.setBackground(phoneBg);
-        LinearLayout.LayoutParams phoneLp = new LinearLayout.LayoutParams(dp(186), dp(220));
-        phoneLp.bottomMargin = dp(14);
+        LinearLayout.LayoutParams phoneLp = new LinearLayout.LayoutParams(dp(210), dp(248));
+        phoneLp.bottomMargin = dp(12);
         phone.setLayoutParams(phoneLp);
 
         // Home screen content inside phone
@@ -320,7 +328,7 @@ public final class SettingsActivity extends Activity {
         View punch = new View(this);
         GradientDrawable punchBg = new GradientDrawable();
         punchBg.setCornerRadius(dp(6));
-        punchBg.setColor(dark ? Color.parseColor("#090C10") : Color.parseColor("#475569"));
+        punchBg.setColor(Color.parseColor("#04060A"));
         punch.setBackground(punchBg);
         LinearLayout.LayoutParams punchLp = new LinearLayout.LayoutParams(dp(36), dp(7));
         punchLp.bottomMargin = dp(16);
@@ -330,19 +338,20 @@ public final class SettingsActivity extends Activity {
         // Mini clock widget
         TextView clockTv = new TextView(this);
         clockTv.setText("12:45");
-        clockTv.setTextSize(22);
+        clockTv.setTextSize(24);
         clockTv.setTypeface(Typeface.DEFAULT_BOLD);
-        clockTv.setTextColor(dark ? Color.parseColor("#E2E8F0") : Color.parseColor("#1E293B"));
+        clockTv.setTextColor(Color.parseColor("#F1F5F9"));
         clockTv.setGravity(Gravity.CENTER);
         homeCol.addView(clockTv);
 
-        TextView dateTv = new TextView(this);
-        dateTv.setText("One UI Home");
-        dateTv.setTextSize(10);
-        dateTv.setTextColor(dark ? Color.parseColor("#94A3B8") : Color.parseColor("#64748B"));
-        dateTv.setGravity(Gravity.CENTER);
-        dateTv.setPadding(0, 0, 0, dp(22));
-        homeCol.addView(dateTv);
+        previewStyleBadge = new TextView(this);
+        previewStyleBadge.setText(Settings.STYLE_NAMES[cfg.style]);
+        previewStyleBadge.setTextSize(11);
+        previewStyleBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        previewStyleBadge.setTextColor(Color.parseColor("#38BDF8"));
+        previewStyleBadge.setGravity(Gravity.CENTER);
+        previewStyleBadge.setPadding(0, dp(2), 0, dp(26));
+        homeCol.addView(previewStyleBadge);
 
         // Tappable center icon row
         LinearLayout iconRow = new LinearLayout(this);
@@ -351,35 +360,35 @@ public final class SettingsActivity extends Activity {
         iconRow.setClipChildren(false);
 
         int[] dockColors = new int[] {
-                Color.parseColor("#64748B"),
-                Color.parseColor("#3B82F6"),
+                Color.parseColor("#475569"),
+                Color.parseColor("#2563EB"),
                 Color.parseColor("#10B981")
         };
-        String[] dockGlyphs = new String[] { "⚙", "▶", "★" };
+        String[] dockGlyphs = new String[] { "⚙", "✦", "★" };
 
         for (int i = 0; i < 3; i++) {
             TextView ic = new TextView(this);
             ic.setText(dockGlyphs[i]);
             ic.setTextColor(Color.WHITE);
-            ic.setTextSize(i == 1 ? 16 : 13);
+            ic.setTextSize(i == 1 ? 18 : 13);
             ic.setGravity(Gravity.CENTER);
             GradientDrawable icBg = new GradientDrawable();
-            icBg.setCornerRadius(dp(12));
+            icBg.setCornerRadius(dp(13));
             icBg.setColor(dockColors[i]);
             if (i == 1) {
-                icBg.setStroke(dp(2), Color.WHITE);
+                icBg.setStroke(dp(2), Color.parseColor("#BAE6FD"));
             }
             ic.setBackground(icBg);
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
-                    i == 1 ? dp(44) : dp(36),
-                    i == 1 ? dp(44) : dp(36));
-            ilp.setMargins(dp(6), dp(4), dp(6), dp(4));
+                    i == 1 ? dp(48) : dp(38),
+                    i == 1 ? dp(48) : dp(38));
+            ilp.setMargins(dp(7), dp(4), dp(7), dp(4));
             ic.setLayoutParams(ilp);
             if (i == 1) {
                 previewAppIcon = ic;
                 ic.setOnClickListener(v -> runLivePreview());
             } else {
-                ic.setAlpha(0.75f);
+                ic.setAlpha(0.70f);
             }
             iconRow.addView(ic);
         }
@@ -388,51 +397,25 @@ public final class SettingsActivity extends Activity {
         TextView iconLabel = new TextView(this);
         iconLabel.setText("App Démo");
         iconLabel.setTextSize(10);
-        iconLabel.setTextColor(dark ? Color.parseColor("#CBD5E1") : Color.parseColor("#334155"));
+        iconLabel.setTextColor(Color.parseColor("#CBD5E1"));
         iconLabel.setGravity(Gravity.CENTER);
-        iconLabel.setPadding(0, dp(4), 0, 0);
+        iconLabel.setPadding(0, dp(5), 0, 0);
         homeCol.addView(iconLabel);
 
         phone.addView(homeCol);
 
-        // Mock launched app overlay card
-        previewAppCard = new LinearLayout(this);
-        previewAppCard.setOrientation(LinearLayout.VERTICAL);
-        previewAppCard.setGravity(Gravity.CENTER);
-        previewAppCard.setPadding(dp(14), dp(14), dp(14), dp(14));
-        GradientDrawable appCardBg = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[] { Color.parseColor("#2563EB"), Color.parseColor("#4F46E5") });
-        appCardBg.setCornerRadius(dp(22));
-        previewAppCard.setBackground(appCardBg);
-        FrameLayout.LayoutParams acLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        acLp.setMargins(dp(6), dp(6), dp(6), dp(6));
-        previewAppCard.setLayoutParams(acLp);
-        previewAppCard.setVisibility(View.INVISIBLE);
+        // Full-stage hardware FX layer where the real LaunchFxOverlayView renders
+        previewFxLayer = new FrameLayout(this);
+        previewFxLayer.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        phone.addView(previewFxLayer);
 
-        previewAppTitle = new TextView(this);
-        previewAppTitle.setText(Settings.STYLE_NAMES[cfg.style]);
-        previewAppTitle.setTextSize(14);
-        previewAppTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        previewAppTitle.setTextColor(Color.WHITE);
-        previewAppTitle.setGravity(Gravity.CENTER);
-        previewAppCard.addView(previewAppTitle);
-
-        previewAppMeta = new TextView(this);
-        previewAppMeta.setText(cfg.speedPercent + "% • Rebond " + cfg.bounce + "%");
-        previewAppMeta.setTextSize(11);
-        previewAppMeta.setTextColor(Color.parseColor("#DBEAFE"));
-        previewAppMeta.setGravity(Gravity.CENTER);
-        previewAppMeta.setPadding(0, dp(6), 0, 0);
-        previewAppCard.addView(previewAppMeta);
-
-        phone.addView(previewAppCard);
+        phone.setOnClickListener(v -> runLivePreview());
         wrapper.addView(phone);
 
         // Test launch button
         TextView testBtn = new TextView(this);
-        testBtn.setText("▶ Tester l'ouverture");
+        testBtn.setText("▶ Tester l'effet 120Hz");
         testBtn.setTextSize(14);
         testBtn.setTypeface(Typeface.DEFAULT_BOLD);
         testBtn.setTextColor(Color.WHITE);
@@ -446,7 +429,7 @@ public final class SettingsActivity extends Activity {
         wrapper.addView(testBtn);
 
         TextView hint = new TextView(this);
-        hint.setText("Appuie sur l'icône bleue ou le bouton pour simuler l'animation");
+        hint.setText("Appuie sur l'icône bleue pour voir le véritable effet LaunchFX en direct");
         hint.setTextSize(11);
         hint.setTextColor(colorSub);
         hint.setGravity(Gravity.CENTER);
@@ -457,13 +440,10 @@ public final class SettingsActivity extends Activity {
     }
 
     private void runLivePreview() {
-        if (previewAppTitle != null) {
-            previewAppTitle.setText(Settings.STYLE_NAMES[cfg.style]);
+        if (previewStyleBadge != null) {
+            previewStyleBadge.setText(Settings.STYLE_NAMES[cfg.style]);
         }
-        if (previewAppMeta != null) {
-            previewAppMeta.setText(cfg.speedPercent + "% • Rebond " + cfg.bounce + "% • Échelle " + cfg.scaleStart + "%");
-        }
-        AppLaunchHook.animateMockAppLaunch(previewAppIcon, previewAppCard, cfg);
+        AppLaunchHook.playLivePreview(previewAppIcon, previewFxLayer, cfg);
     }
 
     private String formatSpeedLabel(int percent) {

@@ -384,6 +384,38 @@ public final class VerticalStackHook {
             if (diff > 0) pageSpan = diff;
         }
 
+        int minScroll = Integer.MAX_VALUE;
+        int maxScroll = Integer.MIN_VALUE;
+        for (int i = 0; i < count; i++) {
+            View child = rv.getChildAt(i);
+            if (child == null) continue;
+            int ps = getScrollForChild(rv, pageScrolls, i, child);
+            if (ps < minScroll) minScroll = ps;
+            if (ps > maxScroll) maxScroll = ps;
+        }
+        if (minScroll == Integer.MAX_VALUE) return;
+
+        // Only treat as genuine infinite-loop wrap when FastRecyclerView scrolls strictly past
+        // [minScroll - pageSpan*0.15f, maxScroll + pageSpan*0.15f] with count >= 3.
+        // Normal scrolling and edge overscroll never wrap modulo count; overscroll uses smooth
+        // 0.35x rubber-band resistance so opposite widgets never teleport into view.
+        float loopMargin = pageSpan * 0.15f;
+        boolean loopLow = count >= 3 && scrollX < (minScroll - loopMargin);
+        boolean loopHigh = count >= 3 && scrollX > (maxScroll + loopMargin);
+
+        float effectiveScrollX;
+        if (loopLow || loopHigh) {
+            effectiveScrollX = scrollX;
+        } else if (scrollX < minScroll) {
+            float over = scrollX - minScroll;
+            effectiveScrollX = minScroll + (over * 0.35f);
+        } else if (scrollX > maxScroll) {
+            float over = scrollX - maxScroll;
+            effectiveScrollX = maxScroll + (over * 0.35f);
+        } else {
+            effectiveScrollX = scrollX;
+        }
+
         float density = rv.getResources().getDisplayMetrics().density;
         float cameraDist = 11000f * density;
         float intensity = cfg.intensity / 100f;
@@ -393,13 +425,29 @@ public final class VerticalStackHook {
             if (child == null) continue;
 
             int ps = getScrollForChild(rv, pageScrolls, i, child);
-            float rawDx = ps - scrollX;
-            float p = rawDx / pageSpan; // 0 = centered, +1 = below/next, -1 = above/prev
-
-            // Handle Samsung infinite loop wrap-around cleanly
-            if (count > 1) {
-                while (p > count * 0.5f) p -= count;
-                while (p < -count * 0.5f) p += count;
+            float p; // 0 = centered, +1 = below/next, -1 = above/prev
+            if (loopLow) {
+                float u = Math.max(0f, Math.min(1f, (minScroll - loopMargin - scrollX) / Math.max(1f, pageSpan - loopMargin)));
+                float edgeP = (loopMargin * 0.35f) / pageSpan;
+                if (ps == minScroll) {
+                    p = edgeP + u * (1f - edgeP);
+                } else if (ps == maxScroll) {
+                    p = -1f + u;
+                } else {
+                    p = 2f;
+                }
+            } else if (loopHigh) {
+                float u = Math.max(0f, Math.min(1f, (scrollX - (maxScroll + loopMargin)) / Math.max(1f, pageSpan - loopMargin)));
+                float edgeP = (loopMargin * 0.35f) / pageSpan;
+                if (ps == maxScroll) {
+                    p = -edgeP - u * (1f - edgeP);
+                } else if (ps == minScroll) {
+                    p = 1f - u;
+                } else {
+                    p = -2f;
+                }
+            } else {
+                p = (ps - effectiveScrollX) / pageSpan;
             }
 
             float absP = Math.abs(p);
