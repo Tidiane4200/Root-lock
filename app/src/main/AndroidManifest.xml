@@ -81,6 +81,11 @@
             android:authorities="dev.flexy.fluidlock.applaunchfx.settings"
             android:exported="true" />
 
+        <provider
+            android:name="dev.flexy.clockflight.SettingsProvider"
+            android:authorities="dev.flexy.fluidlock.clockflight.settings"
+            android:exported="true" />
+
         <receiver
             android:name="dev.flexy.powermenu.SoftRebootReceiver"
             android:exported="true">
@@ -167,6 +172,11 @@
             android:name="dev.flexy.applaunchfx.SettingsActivity"
             android:exported="false"
             android:label="AppLaunchFX" />
+
+        <activity
+            android:name="dev.flexy.clockflight.SettingsActivity"
+            android:exported="false"
+            android:label="ClockFlight" />
 
         <activity
             android:name="dev.flexy.fontstudio.MainActivity"

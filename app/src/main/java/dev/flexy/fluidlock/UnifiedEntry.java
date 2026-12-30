@@ -68,5 +68,10 @@ public final class UnifiedEntry implements IXposedHookLoadPackage {
         } catch (Throwable t) {
             XposedBridge.log("FluidLock[AppLaunchFX]: " + t);
         }
+        try {
+            new dev.flexy.clockflight.Entry().handleLoadPackage(lpparam);
+        } catch (Throwable t) {
+            XposedBridge.log("FluidLock[ClockFlight]: " + t);
+        }
     }
 }

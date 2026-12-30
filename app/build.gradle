@@ -10,8 +10,8 @@ android {
         applicationId "dev.flexy.fluidlock"
         minSdk 35
         targetSdk 36
-        versionCode 14
-        versionName "4.1.1"
+        versionCode 15
+        versionName "4.2.0"
     }
 
     signingConfigs {

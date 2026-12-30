@@ -31,12 +31,14 @@ public final class HubActivity extends Activity {
 
     private Switch swPageFlow;
     private Switch swVerticalStack;
+    private Switch swClockFlight;
     private Switch swSnapFlow;
     private Switch swHapticFlow;
     private Switch swPowerMenu;
 
     private TextView subPageFlow;
     private TextView subVerticalStack;
+    private TextView subClockFlight;
     private TextView subSnapFlow;
     private TextView subHapticFlow;
     private TextView subPowerMenu;
@@ -215,7 +217,7 @@ public final class HubActivity extends Activity {
         titleCol.addView(subtitle);
 
         TextView pill = new TextView(this);
-        pill.setText("Suite v4.1 RC");
+        pill.setText("Suite v4.2");
         pill.setTextSize(11);
         pill.setTypeface(Typeface.DEFAULT_BOLD);
         pill.setTextColor(Color.parseColor("#4DA3FF"));
@@ -350,6 +352,24 @@ public final class HubActivity extends Activity {
         );
         subVerticalStack = (TextView) verticalStackCard.getTag();
         root.addView(verticalStackCard);
+
+        swClockFlight = new Switch(this);
+        swClockFlight.setOnCheckedChangeListener((b, checked) -> {
+            if (bindingSwitches) return;
+            dev.flexy.clockflight.Settings s = dev.flexy.clockflight.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.clockflight.Settings.FILE, MODE_PRIVATE));
+            s.enabled = checked;
+            s.save(this);
+            refreshLiveStatuses();
+        });
+        View clockFlightCard = makeModuleCard(
+                "🕒", "#F59E0B", "ClockFlight",
+                "Vol 120 Hz de l'horloge One UI (Lockscreen → Accueil)",
+                swClockFlight,
+                v -> startActivity(new Intent(this, dev.flexy.clockflight.SettingsActivity.class))
+        );
+        subClockFlight = (TextView) clockFlightCard.getTag();
+        root.addView(clockFlightCard);
 
         // ==================== SECTION 2: SYSTEM FX ====================
         root.addView(makeSectionHeader("System FX  •  Captures & Haptique"));
@@ -592,6 +612,11 @@ public final class HubActivity extends Activity {
         vs.enabled = false;
         vs.save(this);
 
+        dev.flexy.clockflight.Settings clk = dev.flexy.clockflight.Settings.fromPrefs(
+                getSharedPreferences(dev.flexy.clockflight.Settings.FILE, MODE_PRIVATE));
+        clk.enabled = false;
+        clk.save(this);
+
         dev.flexy.applaunchfx.Settings al = dev.flexy.applaunchfx.Settings.fromPrefs(
                 getSharedPreferences(dev.flexy.applaunchfx.Settings.FILE, MODE_PRIVATE));
         al.enabled = false;
@@ -683,6 +708,15 @@ public final class HubActivity extends Activity {
             if (subVerticalStack != null) {
                 subVerticalStack.setText(vs.enabled
                         ? "Actif • " + (vs.verticalMode ? "Vertical" : "Horizontal") + " • " + dev.flexy.verticalstack.Settings.STYLE_NAMES[vs.style]
+                        : "Désactivé • Touche pour configurer");
+            }
+
+            dev.flexy.clockflight.Settings clk = dev.flexy.clockflight.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.clockflight.Settings.FILE, MODE_PRIVATE));
+            if (swClockFlight != null) swClockFlight.setChecked(clk.enabled);
+            if (subClockFlight != null) {
+                subClockFlight.setText(clk.enabled
+                        ? "Actif • " + dev.flexy.clockflight.Settings.STYLE_NAMES[clk.style]
                         : "Désactivé • Touche pour configurer");
             }
 
