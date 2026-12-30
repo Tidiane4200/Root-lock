@@ -89,7 +89,8 @@ public final class LauncherClockTracker {
             int screenW = dm.widthPixels;
             int screenH = dm.heightPixels;
 
-            if (loc[0] < -20 || loc[0] >= screenW || loc[1] <= 0 || loc[1] >= screenH) {
+            int cx = loc[0] + (w / 2);
+            if (cx < 0 || cx > screenW || loc[1] <= 0 || loc[1] >= screenH) {
                 return;
             }
 
@@ -114,6 +115,16 @@ public final class LauncherClockTracker {
                 String pkgLower = pkg.toLowerCase(Locale.ROOT);
                 String clsLower = rawCls != null ? rawCls.toLowerCase(Locale.ROOT) : "";
 
+                // Never match calendar, wellbeing, notes, or messaging widgets
+                if (pkgLower.contains("calendar")
+                        || pkgLower.contains("wellbeing")
+                        || pkgLower.contains("reminder")
+                        || pkgLower.contains("notes")
+                        || pkgLower.contains("mail")
+                        || pkgLower.contains("messaging")) {
+                    return null;
+                }
+
                 if (pkgLower.contains("clock")
                         || pkgLower.contains("daemonapp")
                         || pkgLower.contains("deskclock")
@@ -122,7 +133,6 @@ public final class LauncherClockTracker {
                     return pkg;
                 }
                 if (clsLower.contains("clock")
-                        || clsLower.contains("time")
                         || clsLower.contains("weatherclock")) {
                     return pkg;
                 }
@@ -130,7 +140,7 @@ public final class LauncherClockTracker {
         } catch (Throwable ignored) {
         }
 
-        // Fallback: inspect visible TextView children for a clock time string (e.g. 13:06)
+        // Fallback: inspect visible TextView children for a large clock time string (e.g. 13:06)
         int[] budget = new int[] { 60 };
         if (containsClockTextView(widget, budget)) {
             return pkg.isEmpty() ? "widget.clock" : pkg;
