@@ -29,10 +29,12 @@ public final class HubActivity extends Activity {
     private int colorStroke;
     private boolean dark;
 
+    private Switch swFluidMotion;
     private Switch swPageFlow;
     private Switch swVerticalStack;
     private Switch swPowerMenu;
 
+    private TextView subFluidMotion;
     private TextView subPageFlow;
     private TextView subVerticalStack;
     private TextView subPowerMenu;
@@ -304,12 +306,20 @@ public final class HubActivity extends Activity {
         // ==================== SECTION 1: MAKE UP ====================
         root.addView(makeSectionHeader("Make Up  •  Accueil & Animations"));
 
-        root.addView(makeModuleCard(
+        swFluidMotion = new Switch(this);
+        swFluidMotion.setOnCheckedChangeListener((b, checked) -> {
+            if (bindingSwitches) return;
+            dev.flexy.fluidmotion.Presets.setAllEnabled(this, checked);
+            refreshLiveStatuses();
+        });
+        View fluidMotionCard = makeModuleCard(
                 "⚡", "#2B7BFF", "Fluid Motion 2.1",
                 "Déverrouillage, retour appli & volet rapide (18 presets)",
-                null,
+                swFluidMotion,
                 v -> startActivity(new Intent(this, dev.flexy.fluidmotion.SettingsActivity.class))
-        ));
+        );
+        subFluidMotion = (TextView) fluidMotionCard.getTag();
+        root.addView(fluidMotionCard);
 
         swPageFlow = new Switch(this);
         swPageFlow.setOnCheckedChangeListener((b, checked) -> {
@@ -623,6 +633,14 @@ public final class HubActivity extends Activity {
     private void refreshLiveStatuses() {
         bindingSwitches = true;
         try {
+            boolean fmOn = dev.flexy.fluidmotion.Presets.isAnyEnabled(this);
+            if (swFluidMotion != null) swFluidMotion.setChecked(fmOn);
+            if (subFluidMotion != null) {
+                subFluidMotion.setText(fmOn
+                        ? "Actif • Déverrouillage, appli & volet rapide"
+                        : "Désactivé • Touche pour configurer");
+            }
+
             dev.flexy.pageflow.Settings pf = dev.flexy.pageflow.Settings.fromPrefs(
                     getSharedPreferences(dev.flexy.pageflow.Settings.FILE, MODE_PRIVATE));
             if (swPageFlow != null) swPageFlow.setChecked(pf.enabled);

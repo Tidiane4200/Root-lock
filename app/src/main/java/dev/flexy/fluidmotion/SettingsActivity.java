@@ -90,15 +90,33 @@ public final class SettingsActivity extends Activity {
         outer.setBackgroundColor(this.bg);
         outer.setFitsSystemWindows(true);
 
-        // Header
+        // Header with Master Switch
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
         header.setPadding(dp(20), dp(18), dp(20), dp(8));
 
-        TextView title = label("Fluid Motion 2.1", 28, this.text, true);
-        header.addView(title);
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView sub = label("One UI 9 · 18 presets · Application en direct sans redémarrage", 13, this.secondary, false);
+        TextView title = label("Fluid Motion 2.1", 28, this.text, true);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+        titleRow.addView(title);
+
+        Switch masterSwitch = new Switch(this);
+        masterSwitch.setOnCheckedChangeListener((btn, checked) -> {
+            if (this.refreshing) return;
+            Presets.setAllEnabled(this, checked);
+            refresh();
+            Toast.makeText(this,
+                    checked ? "Toutes les animations Fluid Motion activées" : "Fluid Motion désactivé",
+                    Toast.LENGTH_SHORT).show();
+        });
+        this.refreshers.add(() -> masterSwitch.setChecked(Presets.isAnyEnabled(this)));
+        titleRow.addView(masterSwitch);
+        header.addView(titleRow);
+
+        TextView sub = label("One UI 9 · 18 presets · Interrupteur global en haut à droite", 13, this.secondary, false);
         sub.setPadding(0, dp(2), 0, dp(10));
         header.addView(sub);
 

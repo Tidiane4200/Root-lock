@@ -299,19 +299,23 @@ public final class Presets {
                 || prefs.getBoolean(Settings.SHADE_NOTIF, Settings.DEF_SHADE_NOTIF);
     }
 
-    public static void disableAll(android.content.Context ctx) {
+    public static void setAllEnabled(android.content.Context ctx, boolean enabled) {
         if (ctx == null) return;
         SharedPreferences prefs = ctx.getSharedPreferences(Settings.FILE, android.content.Context.MODE_PRIVATE);
         prefs.edit()
-                .putBoolean(Settings.UNLOCK_ENABLED, false)
-                .putBoolean(Settings.APP_ENABLED, false)
-                .putBoolean(Settings.SHADE_QS, false)
-                .putBoolean(Settings.SHADE_NOTIF, false)
+                .putBoolean(Settings.UNLOCK_ENABLED, enabled)
+                .putBoolean(Settings.APP_ENABLED, enabled)
+                .putBoolean(Settings.SHADE_QS, enabled)
+                .putBoolean(Settings.SHADE_NOTIF, enabled)
                 .apply();
         try {
             ctx.getContentResolver().notifyChange(Settings.URI, null);
         } catch (Throwable ignored) {
         }
+    }
+
+    public static void disableAll(android.content.Context ctx) {
+        setAllEnabled(ctx, false);
     }
 
     public static boolean applyPresetToEnabledOnly(android.content.Context ctx, String id) {

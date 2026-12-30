@@ -6,6 +6,9 @@ import android.view.ViewGroup;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 public final class PageFlowHook {
     private static final String CLS_FAST_RV =
@@ -14,6 +17,10 @@ public final class PageFlowHook {
             "com.honeyspace.ui.honeypots.workspace.presentation.WorkspaceFastRecyclerView";
     private static final String CLS_APPLIST_RV =
             "com.honeyspace.ui.honeypots.applist.presentation.ApplistFastRecyclerView";
+    private static final float EPS = 0.001f;
+
+    private static final Set<View> TOUCHED_PAGES =
+            Collections.newSetFromMap(new WeakHashMap<View, Boolean>());
 
     public static void install(ClassLoader cl) {
         Class<?> fastRvCls = XposedHelpers.findClassIfExists(CLS_FAST_RV, cl);
@@ -52,7 +59,7 @@ public final class PageFlowHook {
                         boolean isHome = workspaceCls != null && workspaceCls.isInstance(self);
                         boolean isDrawer = applistCls != null && applistCls.isInstance(self);
                         if (!isHome && !isDrawer) return;
-                        resetAll((ViewGroup) self);
+                        resetTouched((ViewGroup) self);
                     } catch (Throwable ignored) {
                     }
                 }
@@ -87,7 +94,9 @@ public final class PageFlowHook {
 
         boolean active = cfg.enabled && ((isHome && cfg.applyHome) || (isDrawer && cfg.applyDrawer));
         if (!active) {
-            resetAll(rv);
+            if (!TOUCHED_PAGES.isEmpty()) {
+                resetTouched(rv);
+            }
             return;
         }
 
@@ -108,179 +117,164 @@ public final class PageFlowHook {
             if (diff > 0) pageSpan = diff;
         }
 
-        // Check if we are sitting idle right on a page scroll position
-        boolean atRest = false;
+        // At rest -> only reset previously touched pages once, zero work while idle!
         for (int i = 0; i < count; i++) {
             View child = rv.getChildAt(i);
             if (child == null) continue;
             int ps = getScrollForChild(rv, pageScrolls, i, child);
             if (Math.abs(ps - scrollX) <= 1) {
-                atRest = true;
-                break;
+                if (!TOUCHED_PAGES.isEmpty()) {
+                    resetTouched(rv);
+                }
+                return;
             }
-        }
-        if (atRest) {
-            resetAll(rv);
-            return;
         }
 
         float density = rv.getResources().getDisplayMetrics().density;
-        float cameraDist = 14000f * density;
+        // High camera distance prevents near-plane GPU culling of AppWidgetHostViews inside CellLayout!
+        float cameraDist = 20000f * density;
         float intensity = cfg.intensity / 100f;
 
         for (int i = 0; i < count; i++) {
             View child = rv.getChildAt(i);
             if (child == null) continue;
+            float cw = child.getMeasuredWidth();
+            float ch = child.getMeasuredHeight();
+            if (cw <= 0f || ch <= 0f) continue;
 
             int ps = getScrollForChild(rv, pageScrolls, i, child);
-            float dx = ps - scrollX;
-            float p = dx / pageSpan; // 0 = centered, -1 = left, +1 = right
+            float p = (ps - scrollX) / pageSpan;
 
-            // Handle infinite loop wrap-around cleanly
             if (count > 2) {
                 if (p > count * 0.5f) p -= count;
                 else if (p < -count * 0.5f) p += count;
             }
 
             float absP = Math.abs(p);
-            if (absP < 0.001f || absP > 1.25f) {
-                resetChild(child);
+            if (absP < 0.002f || absP > 1.15f) {
+                if (TOUCHED_PAGES.remove(child)) {
+                    resetChild(child);
+                }
                 continue;
             }
 
+            TOUCHED_PAGES.add(child);
+
             float clampedP = Math.max(-1f, Math.min(1f, p));
             float clampedAbs = Math.min(1f, absP);
-            float cw = child.getMeasuredWidth();
-            float ch = child.getMeasuredHeight();
 
-            child.setCameraDistance(cameraDist);
-            child.setPivotX(cw * 0.5f);
-            child.setPivotY(ch * 0.5f);
-            child.setTranslationX(0f);
-            child.setTranslationY(0f);
-            child.setScaleX(1f);
-            child.setScaleY(1f);
-            child.setRotation(0f);
-            child.setRotationX(0f);
-            child.setRotationY(0f);
-            child.setAlpha(1f);
+            float pivX = cw * 0.5f;
+            float pivY = ch * 0.5f;
+            float tx = 0f;
+            float ty = 0f;
+            float sx = 1f;
+            float sy = 1f;
+            float rot = 0f;
+            float rx = 0f;
+            float ry = 0f;
+            float alpha = 1f;
 
             switch (cfg.style) {
                 case Settings.STYLE_CUBE_OUT: {
-                    child.setPivotX(clampedP < 0f ? cw : 0f);
-                    child.setPivotY(ch * 0.5f);
-                    float angle = clampedP * 68f * intensity;
-                    child.setRotationY(Math.max(-88f, Math.min(88f, angle)));
-                    if (cfg.fade) {
-                        child.setAlpha(Math.max(0.25f, 1f - 0.45f * clampedAbs));
-                    }
+                    pivX = clampedP < 0f ? cw : 0f;
+                    // Clamp to ±52° to prevent hardware RenderNode widget culling
+                    ry = Math.max(-52f, Math.min(52f, clampedP * 48f * intensity));
+                    if (cfg.fade) alpha = Math.max(0.32f, 1f - 0.42f * clampedAbs);
                     break;
                 }
                 case Settings.STYLE_CUBE_IN: {
-                    child.setPivotX(clampedP < 0f ? cw : 0f);
-                    child.setPivotY(ch * 0.5f);
-                    float angle = -clampedP * 68f * intensity;
-                    child.setRotationY(Math.max(-88f, Math.min(88f, angle)));
-                    if (cfg.fade) {
-                        child.setAlpha(Math.max(0.25f, 1f - 0.45f * clampedAbs));
-                    }
+                    pivX = clampedP < 0f ? cw : 0f;
+                    ry = Math.max(-52f, Math.min(52f, -clampedP * 48f * intensity));
+                    if (cfg.fade) alpha = Math.max(0.32f, 1f - 0.42f * clampedAbs);
                     break;
                 }
                 case Settings.STYLE_DEPTH_STACK: {
                     if (clampedP <= 0f) {
                         float ease = clampedAbs * clampedAbs * (3f - 2f * clampedAbs);
-                        float scale = 1f - (0.14f * intensity * ease);
-                        child.setScaleX(Math.max(0.72f, scale));
-                        child.setScaleY(Math.max(0.72f, scale));
-                        child.setTranslationX(-clampedP * pageSpan * 0.72f);
-                        if (cfg.fade) {
-                            child.setAlpha(Math.max(0.35f, 1f - 0.65f * ease));
-                        }
-                    } else {
-                        child.setTranslationX(0f);
-                        child.setAlpha(1f);
+                        float sc = Math.max(0.76f, 1f - (0.14f * intensity * ease));
+                        sx = sc;
+                        sy = sc;
+                        tx = -clampedP * pageSpan * 0.72f;
+                        if (cfg.fade) alpha = Math.max(0.35f, 1f - 0.65f * ease);
                     }
                     break;
                 }
                 case Settings.STYLE_WHEEL: {
-                    child.setPivotX(cw * 0.5f);
-                    child.setPivotY(ch * 1.45f);
-                    child.setRotation(clampedP * 22f * intensity);
-                    child.setTranslationY(clampedAbs * clampedAbs * h * 0.08f * intensity);
-                    if (cfg.fade) {
-                        child.setAlpha(Math.max(0.2f, 1f - 0.55f * clampedAbs));
-                    }
+                    pivY = ch * 1.45f;
+                    rot = clampedP * 20f * intensity;
+                    ty = clampedAbs * clampedAbs * h * 0.07f * intensity;
+                    if (cfg.fade) alpha = Math.max(0.25f, 1f - 0.50f * clampedAbs);
                     break;
                 }
                 case Settings.STYLE_ACCORDION: {
-                    child.setPivotX(clampedP < 0f ? cw : 0f);
-                    float sx = Math.max(0.04f, 1f - clampedAbs * Math.min(1.1f, intensity));
-                    child.setScaleX(sx);
-                    if (cfg.fade) {
-                        child.setAlpha(Math.max(0.2f, 1f - 0.45f * clampedAbs));
-                    }
+                    pivX = clampedP < 0f ? cw : 0f;
+                    sx = Math.max(0.08f, 1f - clampedAbs * Math.min(0.92f, intensity));
+                    if (cfg.fade) alpha = Math.max(0.25f, 1f - 0.42f * clampedAbs);
                     break;
                 }
                 case Settings.STYLE_FLIP_3D: {
-                    child.setTranslationX(-clampedP * pageSpan);
-                    float angle = clampedP * 180f;
-                    child.setRotationY(Math.max(-90f, Math.min(90f, angle)));
-                    float scale = 1f - (0.14f * intensity * clampedAbs);
-                    child.setScaleX(Math.max(0.7f, scale));
-                    child.setScaleY(Math.max(0.7f, scale));
-                    child.setAlpha(clampedAbs >= 0.5f ? 0f : 1f - clampedAbs * 0.5f);
+                    tx = -clampedP * pageSpan;
+                    ry = Math.max(-78f, Math.min(78f, clampedP * 156f));
+                    float sc = Math.max(0.74f, 1f - (0.14f * intensity * clampedAbs));
+                    sx = sc;
+                    sy = sc;
+                    alpha = clampedAbs >= 0.48f ? 0f : Math.max(0f, 1f - (clampedAbs / 0.48f) * 0.65f);
                     break;
                 }
                 case Settings.STYLE_ZOOM_OUT: {
-                    float scale = 1f - (0.20f * intensity * clampedAbs);
-                    child.setScaleX(Math.max(0.65f, scale));
-                    child.setScaleY(Math.max(0.65f, scale));
-                    if (cfg.fade) {
-                        child.setAlpha(Math.max(0.15f, 1f - 0.70f * clampedAbs));
-                    }
+                    float sc = Math.max(0.68f, 1f - (0.18f * intensity * clampedAbs));
+                    sx = sc;
+                    sy = sc;
+                    if (cfg.fade) alpha = Math.max(0.22f, 1f - 0.62f * clampedAbs);
                     break;
                 }
                 case Settings.STYLE_WINDMILL: {
-                    child.setPivotX(cw * 0.5f);
-                    child.setPivotY(-ch * 0.35f);
-                    child.setRotation(-clampedP * 20f * intensity);
-                    if (cfg.fade) {
-                        child.setAlpha(Math.max(0.2f, 1f - 0.55f * clampedAbs));
-                    }
+                    pivY = -ch * 0.35f;
+                    rot = -clampedP * 18f * intensity;
+                    if (cfg.fade) alpha = Math.max(0.25f, 1f - 0.50f * clampedAbs);
                     break;
                 }
                 case Settings.STYLE_TABLET: {
-                    float angle = -clampedP * 32f * intensity;
-                    child.setRotationY(Math.max(-65f, Math.min(65f, angle)));
-                    float scale = 1f - (0.10f * intensity * clampedAbs);
-                    child.setScaleX(Math.max(0.75f, scale));
-                    child.setScaleY(Math.max(0.75f, scale));
-                    if (cfg.fade) {
-                        child.setAlpha(Math.max(0.25f, 1f - 0.45f * clampedAbs));
-                    }
+                    ry = Math.max(-46f, Math.min(46f, -clampedP * 30f * intensity));
+                    float sc = Math.max(0.78f, 1f - (0.10f * intensity * clampedAbs));
+                    sx = sc;
+                    sy = sc;
+                    if (cfg.fade) alpha = Math.max(0.30f, 1f - 0.42f * clampedAbs);
                     break;
                 }
                 case Settings.STYLE_WAVE:
                 default: {
-                    float waveY = (float) Math.sin(clampedP * Math.PI) * h * 0.06f * intensity;
-                    child.setTranslationY(waveY);
-                    child.setRotationY(clampedP * 18f * intensity);
-                    float scale = 1f - (0.12f * intensity * clampedAbs);
-                    child.setScaleX(Math.max(0.75f, scale));
-                    child.setScaleY(Math.max(0.75f, scale));
-                    if (cfg.fade) {
-                        child.setAlpha(Math.max(0.2f, 1f - 0.5f * clampedAbs));
-                    }
+                    ty = (float) Math.sin(clampedP * Math.PI) * h * 0.055f * intensity;
+                    ry = Math.max(-36f, Math.min(36f, clampedP * 18f * intensity));
+                    float sc = Math.max(0.78f, 1f - (0.11f * intensity * clampedAbs));
+                    sx = sc;
+                    sy = sc;
+                    if (cfg.fade) alpha = Math.max(0.28f, 1f - 0.45f * clampedAbs);
                     break;
                 }
             }
+
+            if (Math.abs(child.getCameraDistance() - cameraDist) > 1f) child.setCameraDistance(cameraDist);
+            if (Math.abs(child.getPivotX() - pivX) > EPS) child.setPivotX(pivX);
+            if (Math.abs(child.getPivotY() - pivY) > EPS) child.setPivotY(pivY);
+            if (Math.abs(child.getTranslationX() - tx) > EPS) child.setTranslationX(tx);
+            if (Math.abs(child.getTranslationY() - ty) > EPS) child.setTranslationY(ty);
+            if (Math.abs(child.getScaleX() - sx) > EPS) child.setScaleX(sx);
+            if (Math.abs(child.getScaleY() - sy) > EPS) child.setScaleY(sy);
+            if (Math.abs(child.getRotation() - rot) > EPS) child.setRotation(rot);
+            if (Math.abs(child.getRotationX() - rx) > EPS) child.setRotationX(rx);
+            if (Math.abs(child.getRotationY() - ry) > EPS) child.setRotationY(ry);
+            if (Math.abs(child.getAlpha() - alpha) > EPS) child.setAlpha(alpha);
         }
     }
 
-    private static void resetAll(ViewGroup rv) {
+    private static void resetTouched(ViewGroup rv) {
         int count = rv.getChildCount();
         for (int i = 0; i < count; i++) {
-            resetChild(rv.getChildAt(i));
+            View c = rv.getChildAt(i);
+            if (c != null && TOUCHED_PAGES.remove(c)) {
+                resetChild(c);
+            }
         }
     }
 
@@ -288,15 +282,15 @@ public final class PageFlowHook {
         if (child == null) return;
         float cx = child.getMeasuredWidth() * 0.5f;
         float cy = child.getMeasuredHeight() * 0.5f;
-        if (cx > 0f && child.getPivotX() != cx) child.setPivotX(cx);
-        if (cy > 0f && child.getPivotY() != cy) child.setPivotY(cy);
-        if (child.getTranslationX() != 0f) child.setTranslationX(0f);
-        if (child.getTranslationY() != 0f) child.setTranslationY(0f);
-        if (child.getScaleX() != 1f) child.setScaleX(1f);
-        if (child.getScaleY() != 1f) child.setScaleY(1f);
-        if (child.getRotation() != 0f) child.setRotation(0f);
-        if (child.getRotationX() != 0f) child.setRotationX(0f);
-        if (child.getRotationY() != 0f) child.setRotationY(0f);
-        if (child.getAlpha() != 1f) child.setAlpha(1f);
+        if (cx > 0f && Math.abs(child.getPivotX() - cx) > EPS) child.setPivotX(cx);
+        if (cy > 0f && Math.abs(child.getPivotY() - cy) > EPS) child.setPivotY(cy);
+        if (Math.abs(child.getTranslationX()) > EPS) child.setTranslationX(0f);
+        if (Math.abs(child.getTranslationY()) > EPS) child.setTranslationY(0f);
+        if (Math.abs(child.getScaleX() - 1f) > EPS) child.setScaleX(1f);
+        if (Math.abs(child.getScaleY() - 1f) > EPS) child.setScaleY(1f);
+        if (Math.abs(child.getRotationX()) > EPS) child.setRotationX(0f);
+        if (Math.abs(child.getRotationY()) > EPS) child.setRotationY(0f);
+        if (Math.abs(child.getRotation()) > EPS) child.setRotation(0f);
+        if (Math.abs(child.getAlpha() - 1f) > EPS) child.setAlpha(1f);
     }
 }
