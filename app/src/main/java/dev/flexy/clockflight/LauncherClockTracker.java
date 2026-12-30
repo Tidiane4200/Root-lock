@@ -25,14 +25,32 @@ public final class LauncherClockTracker {
     public static final String ACTION_CLOCK_FLIGHT_START = "dev.flexy.fluidlock.CLOCK_FLIGHT_START";
     public static final String EXTRA_DURATION_MS = "duration_ms";
 
+    private static final String PKG_FLUIDLOCK = "dev.flexy.fluidlock";
+    private static final String PKG_SAMSUNG_CLOCK = "com.sec.android.app.clockpackage";
+
+    private static final int PRIORITY_FLUID_CLOCK = 100;
+    private static final int PRIORITY_SAMSUNG_CLOCK = 50;
+    private static final int PRIORITY_FALLBACK_CLOCK = 10;
+
     private static final Pattern TIME_PATTERN = Pattern.compile("^\\d{1,2}:\\d{2}$");
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static volatile boolean installed = false;
     private static volatile boolean receiverRegistered = false;
     private static volatile WeakReference<View> trackedWidgetRef = null;
+    private static volatile int trackedPriority = 0;
     private static volatile long lastInspectMs = 0L;
     private static volatile int hideGeneration = 0;
+
+    private static final class MatchResult {
+        final String pkg;
+        final int priority;
+
+        MatchResult(String pkg, int priority) {
+            this.pkg = pkg;
+            this.priority = priority;
+        }
+    }
 
     public static void install(ClassLoader cl) {
         if (installed) return;
@@ -94,17 +112,29 @@ public final class LauncherClockTracker {
                 return;
             }
 
-            String matchedPkg = matchClockWidget(widget);
-            if (matchedPkg == null) return;
+            MatchResult match = matchClockWidget(widget);
+            if (match == null) return;
+
+            // Check if a higher-priority widget (e.g. our FluidClock widget) is still active on screen
+            WeakReference<View> curRef = trackedWidgetRef;
+            View curView = curRef != null ? curRef.get() : null;
+            boolean curAlive = curView != null && curView.isAttachedToWindow() && curView.isShown();
+            if (!curAlive) {
+                trackedPriority = 0;
+            }
+            if (curAlive && curView != widget && match.priority < trackedPriority) {
+                return;
+            }
 
             lastInspectMs = now;
             trackedWidgetRef = new WeakReference<View>(widget);
-            RemoteSettings.reportTargetAsync(ctx, loc[0], loc[1], w, h, matchedPkg);
+            trackedPriority = match.priority;
+            RemoteSettings.reportTargetAsync(ctx, loc[0], loc[1], w, h, match.pkg);
         } catch (Throwable ignored) {
         }
     }
 
-    private static String matchClockWidget(AppWidgetHostView widget) {
+    private static MatchResult matchClockWidget(AppWidgetHostView widget) {
         String pkg = "";
         try {
             AppWidgetProviderInfo info = widget.getAppWidgetInfo();
@@ -114,6 +144,13 @@ public final class LauncherClockTracker {
                 pkg = rawPkg != null ? rawPkg : "";
                 String pkgLower = pkg.toLowerCase(Locale.ROOT);
                 String clsLower = rawCls != null ? rawCls.toLowerCase(Locale.ROOT) : "";
+
+                // 1. Highest priority: our own FluidClock widget (dev.flexy.fluidlock / FluidClockWidgetProvider)
+                if (PKG_FLUIDLOCK.equals(pkg)
+                        || clsLower.contains("fluidclockwidgetprovider")
+                        || pkgLower.contains("fluidclock")) {
+                    return new MatchResult("FluidClock (" + pkg + ")", PRIORITY_FLUID_CLOCK);
+                }
 
                 // Never match calendar, wellbeing, notes, or messaging widgets
                 if (pkgLower.contains("calendar")
@@ -125,25 +162,29 @@ public final class LauncherClockTracker {
                     return null;
                 }
 
+                // 2. Samsung Clock automatic fallback
+                if (PKG_SAMSUNG_CLOCK.equals(pkg)) {
+                    return new MatchResult(pkg, PRIORITY_SAMSUNG_CLOCK);
+                }
+
                 if (pkgLower.contains("clock")
                         || pkgLower.contains("daemonapp")
                         || pkgLower.contains("deskclock")
-                        || pkgLower.contains("fluidclock")
                         || pkgLower.contains("oneglass")) {
-                    return pkg;
+                    return new MatchResult(pkg, PRIORITY_FALLBACK_CLOCK);
                 }
                 if (clsLower.contains("clock")
                         || clsLower.contains("weatherclock")) {
-                    return pkg;
+                    return new MatchResult(pkg, PRIORITY_FALLBACK_CLOCK);
                 }
             }
         } catch (Throwable ignored) {
         }
 
-        // Fallback: inspect visible TextView children for a large clock time string (e.g. 13:06)
+        // 3. Fallback: inspect visible TextView children for a clock time string (e.g. 13:06)
         int[] budget = new int[] { 60 };
         if (containsClockTextView(widget, budget)) {
-            return pkg.isEmpty() ? "widget.clock" : pkg;
+            return new MatchResult(pkg.isEmpty() ? "widget.clock" : pkg, PRIORITY_FALLBACK_CLOCK);
         }
         return null;
     }
@@ -217,8 +258,9 @@ public final class LauncherClockTracker {
             } catch (Throwable ignored) {
             }
 
-            long fadeStartDelay = Math.round(durationMs * 0.65f);
-            final long fadeDur = Math.max(120L, Math.round(durationMs * 0.35f));
+            // Smooth crossfade-in over 0.62..0.95 as overlay fades out over 0.68..1.00
+            long fadeStartDelay = Math.round(durationMs * 0.62f);
+            final long fadeDur = Math.max(100L, Math.round(durationMs * 0.33f));
 
             MAIN.postDelayed(() -> {
                 if (hideGeneration != gen) return;
@@ -243,7 +285,7 @@ public final class LauncherClockTracker {
                     widget.setAlpha(1f);
                 } catch (Throwable ignored) {
                 }
-            }, durationMs + 250L);
+            }, durationMs + 220L);
         });
     }
 }

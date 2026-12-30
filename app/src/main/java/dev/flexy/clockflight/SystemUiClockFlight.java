@@ -26,14 +26,17 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 public final class SystemUiClockFlight {
+    private static final String SYSTEMUI_PKG = "com.android.systemui";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final int MAX_CANDIDATES = 16;
 
     private static volatile boolean installed = false;
     private static volatile Context appContext = null;
-    private static volatile long lastTriggerMs = 0L;
+    private static volatile int clockContainerId = 0;
+    private static volatile long lastFlightMs = 0L;
     private static volatile ClockFlightOverlayView activeOverlay = null;
 
+    private static volatile WeakReference<View> exactClockContainerRef = null;
     private static final List<WeakReference<View>> clockCandidates = new CopyOnWriteArrayList<>();
 
     public static void install(Application app) {
@@ -42,6 +45,15 @@ public final class SystemUiClockFlight {
         appContext = app.getApplicationContext() != null ? app.getApplicationContext() : app;
         RemoteSettings.warmUp(appContext);
 
+        try {
+            clockContainerId = appContext.getResources().getIdentifier(
+                    "facewidget_clock_container", "id", SYSTEMUI_PKG);
+            XposedBridge.log("ClockFlight: resolved facewidget_clock_container id=0x"
+                    + Integer.toHexString(clockContainerId));
+        } catch (Throwable t) {
+            XposedBridge.log("ClockFlight: failed to resolve facewidget_clock_container: " + t);
+        }
+
         ClassLoader cl = app.getClassLoader();
         hookClockDiscovery(cl);
         hookKeyguardUnlock(cl);
@@ -49,16 +61,54 @@ public final class SystemUiClockFlight {
         XposedBridge.log("ClockFlight: SystemUiClockFlight installed");
     }
 
+    private static void captureExactClockContainer(View v, String source) {
+        if (v == null) return;
+        WeakReference<View> prevRef = exactClockContainerRef;
+        View prev = prevRef != null ? prevRef.get() : null;
+        exactClockContainerRef = new WeakReference<>(v);
+        if (prev != v) {
+            XposedBridge.log("ClockFlight: clock container captured (" + source + ") class="
+                    + v.getClass().getSimpleName() + " size=" + v.getWidth() + "x" + v.getHeight());
+        }
+    }
+
+    private static void tryFindClockInView(View root, String source) {
+        if (root == null) return;
+        int id = clockContainerId;
+        if (id != 0) {
+            if (root.getId() == id) {
+                captureExactClockContainer(root, source);
+                return;
+            }
+            try {
+                View found = root.findViewById(id);
+                if (found != null) {
+                    captureExactClockContainer(found, source);
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        scanHierarchyForClock(root, 40);
+    }
+
     private static void hookClockDiscovery(ClassLoader cl) {
-        // 1. Lightweight View.onAttachedToWindow hook filtered strictly to Clock / FaceWidget views
+        // 1. O(1) integer ID check in View.onAttachedToWindow for exact One UI 9 facewidget_clock_container
         try {
             XposedHelpers.findAndHookMethod(View.class, "onAttachedToWindow", new XC_MethodHook() {
                 @Override
                 protected void afterHookedMethod(MethodHookParam param) {
                     View v = (View) param.thisObject;
                     if (v == null) return;
-                    if (isPotentialLockClockClass(v.getClass().getName())) {
-                        trackCandidate(v);
+                    int id = clockContainerId;
+                    if (id != 0 && v.getId() == id) {
+                        captureExactClockContainer(v, "onAttachedToWindow");
+                        return;
+                    }
+                    if (exactClockContainerRef == null || exactClockContainerRef.get() == null) {
+                        if (isPotentialLockClockClass(v.getClass().getName())) {
+                            trackCandidate(v);
+                        }
                     }
                 }
             });
@@ -66,47 +116,95 @@ public final class SystemUiClockFlight {
             XposedBridge.log("ClockFlight: View.onAttachedToWindow hook failed: " + t);
         }
 
-        // 2. Hook KeyguardStatusView layout/inflate to scan its hierarchy
+        // 2. Hook NotificationShadeWindowView (direct findViewById(clockContainerId))
+        String[] shadeViewClasses = new String[] {
+                "com.android.systemui.shade.NotificationShadeWindowView",
+                "com.android.systemui.statusbar.phone.NotificationShadeWindowView"
+        };
+        for (String clsName : shadeViewClasses) {
+            try {
+                Class<?> shadeCls = XposedHelpers.findClassIfExists(clsName, cl);
+                if (shadeCls != null) {
+                    XC_MethodHook shadeHook = new XC_MethodHook() {
+                        @Override
+                        protected void afterHookedMethod(MethodHookParam param) {
+                            if (param.thisObject instanceof View) {
+                                tryFindClockInView((View) param.thisObject, "NotificationShadeWindowView");
+                            }
+                        }
+                    };
+                    XposedBridge.hookAllMethods(shadeCls, "onFinishInflate", shadeHook);
+                    XposedBridge.hookAllMethods(shadeCls, "onAttachedToWindow", shadeHook);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        // 3. Hook StatusBarKeyguardViewManager to walk its shade/root view for clockContainerId
         try {
-            Class<?> ksvCls = XposedHelpers.findClassIfExists("com.android.keyguard.KeyguardStatusView", cl);
-            if (ksvCls != null) {
-                XposedBridge.hookAllMethods(ksvCls, "onFinishInflate", new XC_MethodHook() {
+            Class<?> sbkvmCls = XposedHelpers.findClassIfExists(
+                    "com.android.systemui.statusbar.phone.StatusBarKeyguardViewManager", cl);
+            if (sbkvmCls != null) {
+                XC_MethodHook sbkvmHook = new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
-                        if (param.thisObject instanceof View) {
-                            scanHierarchyForClock((View) param.thisObject, 40);
-                        }
+                        tryCaptureFromKeyguardViewManager(param.thisObject);
                     }
-                });
-                XposedBridge.hookAllMethods(ksvCls, "onLayout", new XC_MethodHook() {
-                    @Override
-                    protected void afterHookedMethod(MethodHookParam param) {
-                        if (param.thisObject instanceof View) {
-                            scanHierarchyForClock((View) param.thisObject, 40);
-                        }
-                    }
-                });
+                };
+                XposedBridge.hookAllMethods(sbkvmCls, "show", sbkvmHook);
+                XposedBridge.hookAllMethods(sbkvmCls, "reset", sbkvmHook);
+                XposedBridge.hookAllMethods(sbkvmCls, "onStartedWakingUp", sbkvmHook);
             }
         } catch (Throwable ignored) {
         }
 
-        // 3. Hook Samsung PluginFaceWidgetManager if present
+        // 4. Hook KeyguardStatusView as additional discovery path
         try {
-            Class<?> pfwCls = XposedHelpers.findClassIfExists(
-                    "com.android.systemui.facewidget.plugin.PluginFaceWidgetManager", cl);
-            if (pfwCls != null) {
-                XposedBridge.hookAllMethods(pfwCls, "onPluginConnected", new XC_MethodHook() {
+            Class<?> ksvCls = XposedHelpers.findClassIfExists("com.android.keyguard.KeyguardStatusView", cl);
+            if (ksvCls != null) {
+                XC_MethodHook ksvHook = new XC_MethodHook() {
                     @Override
                     protected void afterHookedMethod(MethodHookParam param) {
-                        try {
-                            Object container = XposedHelpers.getObjectField(param.thisObject, "mContainerView");
-                            if (container instanceof View) {
-                                scanHierarchyForClock((View) container, 50);
-                            }
-                        } catch (Throwable ignored) {
+                        if (param.thisObject instanceof View) {
+                            tryFindClockInView((View) param.thisObject, "KeyguardStatusView");
                         }
                     }
-                });
+                };
+                XposedBridge.hookAllMethods(ksvCls, "onFinishInflate", ksvHook);
+                XposedBridge.hookAllMethods(ksvCls, "onLayout", ksvHook);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void tryCaptureFromKeyguardViewManager(Object kvm) {
+        if (kvm == null) return;
+        try {
+            // Try direct NotificationShadeWindowView or NotificationShadeWindowController field
+            String[] viewFields = new String[] {
+                    "mNotificationShadeWindowView",
+                    "mKeyguardRootView",
+                    "mViewRootImpl"
+            };
+            for (String f : viewFields) {
+                try {
+                    Object obj = XposedHelpers.getObjectField(kvm, f);
+                    if (obj instanceof View) {
+                        tryFindClockInView((View) obj, "StatusBarKeyguardViewManager." + f);
+                        return;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            try {
+                Object ctrl = XposedHelpers.getObjectField(kvm, "mNotificationShadeWindowController");
+                if (ctrl != null) {
+                    Object v = XposedHelpers.callMethod(ctrl, "getWindowRootView");
+                    if (v instanceof View) {
+                        tryFindClockInView((View) v, "StatusBarKeyguardViewManager.shadeRoot");
+                    }
+                }
+            } catch (Throwable ignored) {
             }
         } catch (Throwable ignored) {
         }
@@ -122,7 +220,6 @@ public final class SystemUiClockFlight {
                 || clsName.contains("keyguard")
                 || clsName.contains("samsung");
         if (!inTargetPkg) return false;
-        // Exclude tiny status bar / QS / operator clocks
         if (clsName.contains("StatusBar") || clsName.contains("QS") || clsName.contains("Operator")) {
             return false;
         }
@@ -138,6 +235,12 @@ public final class SystemUiClockFlight {
     private static void scanRecursive(View v, int[] rem) {
         if (v == null || rem[0] <= 0) return;
         rem[0]--;
+        int id = clockContainerId;
+        if (id != 0 && v.getId() == id) {
+            captureExactClockContainer(v, "scanRecursive");
+            rem[0] = 0;
+            return;
+        }
         if (isPotentialLockClockClass(v.getClass().getName())) {
             trackCandidate(v);
         }
@@ -169,36 +272,45 @@ public final class SystemUiClockFlight {
     }
 
     private static void hookKeyguardUnlock(ClassLoader cl) {
+        XC_MethodHook unlockHook = new XC_MethodHook() {
+            @Override
+            protected void beforeHookedMethod(MethodHookParam param) {
+                Context ctx = appContext;
+                if (ctx != null) {
+                    String src = param.method.getDeclaringClass().getSimpleName() + "." + param.method.getName();
+                    triggerClockFlight(ctx, src);
+                }
+            }
+        };
+
+        // 1. Primary One UI 9 trigger: KeyguardStateControllerImpl
+        try {
+            Class<?> kscCls = XposedHelpers.findClassIfExists(
+                    "com.android.systemui.statusbar.policy.KeyguardStateControllerImpl", cl);
+            if (kscCls != null) {
+                XposedBridge.hookAllMethods(kscCls, "notifyKeyguardGoingAway", unlockHook);
+                XposedBridge.hookAllMethods(kscCls, "notifyKeyguardFadingAway", unlockHook);
+                XposedBridge.log("ClockFlight: hooked KeyguardStateControllerImpl unlock methods");
+            } else {
+                XposedBridge.log("ClockFlight: KeyguardStateControllerImpl not found");
+            }
+        } catch (Throwable t) {
+            XposedBridge.log("ClockFlight: KeyguardStateControllerImpl hook failed: " + t);
+        }
+
+        // 2. Primary One UI 9 trigger: KeyguardViewMediator
         try {
             Class<?> kvmCls = XposedHelpers.findClassIfExists(
                     "com.android.systemui.keyguard.KeyguardViewMediator", cl);
-            if (kvmCls == null) {
+            if (kvmCls != null) {
+                XposedBridge.hookAllMethods(kvmCls, "handleStartKeyguardExitAnimation", unlockHook);
+                XposedBridge.hookAllMethods(kvmCls, "keyguardGoingAway", unlockHook);
+                XposedBridge.log("ClockFlight: hooked KeyguardViewMediator unlock methods");
+            } else {
                 XposedBridge.log("ClockFlight: KeyguardViewMediator not found");
-                return;
             }
-            XC_MethodHook unlockHook = new XC_MethodHook() {
-                @Override
-                protected void beforeHookedMethod(MethodHookParam param) {
-                    Context ctx = appContext;
-                    if (ctx != null) {
-                        triggerClockFlight(ctx, param.method.getName());
-                    }
-                }
-            };
-            String[] methods = new String[] {
-                    "keyguardGoingAway",
-                    "startKeyguardExitAnimation",
-                    "handleKeyguardDoneDrawing"
-            };
-            for (String m : methods) {
-                try {
-                    XposedBridge.hookAllMethods(kvmCls, m, unlockHook);
-                } catch (Throwable ignored) {
-                }
-            }
-            XposedBridge.log("ClockFlight: hooked KeyguardViewMediator unlock methods");
         } catch (Throwable t) {
-            XposedBridge.log("ClockFlight: hookKeyguardUnlock failed: " + t);
+            XposedBridge.log("ClockFlight: KeyguardViewMediator hook failed: " + t);
         }
     }
 
@@ -225,12 +337,12 @@ public final class SystemUiClockFlight {
 
     private static void triggerClockFlight(final Context ctx, final String source) {
         long now = SystemClock.uptimeMillis();
-        if (now - lastTriggerMs < 900L) return;
+        if (now - lastFlightMs < 900L) return;
 
         final Settings cfg = RemoteSettings.get(ctx);
         if (!cfg.enabled || !cfg.hasValidTarget()) return;
 
-        lastTriggerMs = now;
+        lastFlightMs = now;
 
         Runnable runOnMain = () -> executeClockFlight(ctx, cfg, source);
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -243,11 +355,17 @@ public final class SystemUiClockFlight {
     private static void executeClockFlight(final Context ctx, final Settings cfg, String source) {
         try {
             final View clockView = findBestLockClockView(ctx);
-            if (clockView == null) return;
+            if (clockView == null) {
+                XposedBridge.log("ClockFlight: unlock (" + source + ") skipped — no lockscreen clock view found");
+                return;
+            }
 
             int w = clockView.getWidth();
             int h = clockView.getHeight();
-            if (w <= 0 || h <= 0) return;
+            if (w <= 0 || h <= 0) {
+                XposedBridge.log("ClockFlight: unlock (" + source + ") skipped — clock view size " + w + "x" + h);
+                return;
+            }
 
             int[] loc = new int[2];
             clockView.getLocationOnScreen(loc);
@@ -260,6 +378,11 @@ public final class SystemUiClockFlight {
 
             Bitmap bmp = captureViewBitmap(clockView, w, h);
             if (bmp == null) return;
+
+            XposedBridge.log("ClockFlight: flight started via " + source
+                    + " [" + Math.round(startRect.left) + "," + Math.round(startRect.top)
+                    + " " + w + "x" + h + "] -> ["
+                    + cfg.targetX + "," + cfg.targetY + " " + cfg.targetW + "x" + cfg.targetH + "]");
 
             if (cfg.hideLockClock) {
                 try {
@@ -291,6 +414,20 @@ public final class SystemUiClockFlight {
 
     private static View findBestLockClockView(Context ctx) {
         DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
+
+        // 1. Prefer the exact One UI 9 facewidget_clock_container
+        WeakReference<View> exactRef = exactClockContainerRef;
+        View exact = exactRef != null ? exactRef.get() : null;
+        if (exact != null) {
+            try {
+                if (exact.isAttachedToWindow() && exact.getWidth() > 40 && exact.getHeight() > 30) {
+                    return exact;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        // 2. Fallback to discovered clock candidates
         float density = dm.density;
         int minW = Math.round(140f * density);
         int minH = Math.round(70f * density);
@@ -311,7 +448,6 @@ public final class SystemUiClockFlight {
                 int w = v.getWidth();
                 int h = v.getHeight();
                 if (w < minW || h < minH) continue;
-                // Avoid whole-screen containers (> 92% height)
                 if (h > dm.heightPixels * 0.85f) continue;
 
                 v.getLocationOnScreen(loc);

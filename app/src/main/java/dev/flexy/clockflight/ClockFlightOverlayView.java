@@ -29,10 +29,14 @@ public final class ClockFlightOverlayView extends View {
     private long startNanos = 0L;
     private long lastNanos = 0L;
 
-    private float springPos = 0f;
-    private float springVel = 0f;
+    // Dual-spring organic physics: position spring + slightly lagging scale spring
+    private float posProgress = 0f;
+    private float posVel = 0f;
+    private float scaleProgress = 0f;
+    private float scaleVel = 0f;
+
     private float elapsedSec = 0f;
-    private float durationSec = 0.48f;
+    private final float durationSec;
 
     private final Choreographer.FrameCallback frameCallback = new Choreographer.FrameCallback() {
         @Override
@@ -82,45 +86,66 @@ public final class ClockFlightOverlayView extends View {
         running = true;
         startNanos = 0L;
         lastNanos = 0L;
-        springPos = 0f;
-        springVel = 0f;
+        posProgress = 0f;
+        posVel = 0f;
+        scaleProgress = 0f;
+        scaleVel = 0f;
         elapsedSec = 0f;
         Choreographer.getInstance().postFrameCallback(frameCallback);
     }
 
     private void stepPhysics(float dt) {
         float timeScale = 0.48f / Math.max(0.26f, durationSec);
-        float omega;
-        float zeta;
+        float timeScaleSq = timeScale * timeScale;
+
+        float posK;
+        float posD;
+        float scaleK;
+        float scaleD;
+
         switch (cfg.style) {
             case Settings.STYLE_IOS_SPRING:
-                omega = 14.5f * timeScale;
-                zeta = 0.92f;
+                posK = 230f;
+                posD = 27.5f;
+                scaleK = 195f;
+                scaleD = 24.5f;
                 break;
             case Settings.STYLE_HYPEROS_ZOOM:
-                omega = 15.4f * timeScale;
-                zeta = 0.72f;
+                posK = 245f;
+                posD = 21.5f;
+                scaleK = 180f;
+                scaleD = 19.5f;
                 break;
             case Settings.STYLE_ORIGAMI_3D:
-                omega = 12.8f * timeScale;
-                zeta = 0.82f;
+                posK = 185f;
+                posD = 21.0f;
+                scaleK = 155f;
+                scaleD = 20.0f;
                 break;
-            case Settings.STYLE_COLOROS_ARC:
+            case Settings.STYLE_ONEGLASS_ARC:
             default:
-                omega = 12.4f * timeScale;
-                zeta = 0.86f;
+                posK = 195f;
+                posD = 22.5f;
+                scaleK = 165f;
+                scaleD = 21.0f;
                 break;
         }
 
-        // 2x sub-stepped damped spring integration
+        float pK = posK * timeScaleSq;
+        float pD = posD * timeScale;
+        float sK = scaleK * timeScaleSq;
+        float sD = scaleD * timeScale;
+
+        // 2x sub-stepped semi-implicit Euler integration for silky 120Hz stability
         float subDt = dt * 0.5f;
-        float stiffness = omega * omega;
-        float damping = 2f * zeta * omega;
         for (int i = 0; i < 2; i++) {
-            float disp = springPos - 1f;
-            float accel = -stiffness * disp - damping * springVel;
-            springVel += accel * subDt;
-            springPos += springVel * subDt;
+            float posAccel = -pK * (posProgress - 1f) - pD * posVel;
+            posVel += posAccel * subDt;
+            posProgress += posVel * subDt;
+
+            float scaleAccel = -sK * (scaleProgress - 1f) - sD * scaleVel;
+            scaleVel += scaleAccel * subDt;
+            scaleProgress += scaleVel * subDt;
         }
     }
 
@@ -132,8 +157,9 @@ public final class ClockFlightOverlayView extends View {
         if (vw <= 0 || vh <= 0) return;
 
         float u = Math.max(0f, Math.min(1f, elapsedSec / durationSec));
-        float p = springPos;
+        float p = posProgress;
         float pClamped = Math.max(0f, Math.min(1f, p));
+        float sp = scaleProgress;
 
         float startCx = startRect.centerX();
         float startCy = startRect.centerY();
@@ -143,48 +169,50 @@ public final class ClockFlightOverlayView extends View {
         float cx = startCx + (endCx - startCx) * p;
         float cy = startCy + (endCy - startCy) * p;
 
-        // Parabolic arc lift
-        float arcBase = (cfg.arcHeight / 100f) * Math.min(vw, vh) * 0.18f;
+        // Subtle parabolic arc lift
+        float arcPx = (cfg.arcHeight / 100f) * Math.min(vw, vh) * 0.16f;
         float arcMult;
         switch (cfg.style) {
             case Settings.STYLE_IOS_SPRING:
-                arcMult = 0.30f;
+                arcMult = 0.28f;
                 break;
             case Settings.STYLE_HYPEROS_ZOOM:
-                arcMult = 0.65f;
+                arcMult = 0.60f;
                 break;
             case Settings.STYLE_ORIGAMI_3D:
                 arcMult = 1.05f;
                 break;
-            case Settings.STYLE_COLOROS_ARC:
+            case Settings.STYLE_ONEGLASS_ARC:
             default:
                 arcMult = 1.0f;
                 break;
         }
-        float arcSine = (float) Math.sin(Math.PI * pClamped);
-        cy -= arcBase * arcMult * arcSine;
+        cy -= (float) Math.sin(Math.PI * pClamped) * arcPx * arcMult;
 
-        // Interpolated width & height
-        float curW = startRect.width() + (endRect.width() - startRect.width()) * p;
-        float curH = startRect.height() + (endRect.height() - startRect.height()) * p;
+        // Aspect-ratio preserving uniform scale (zero squished/distorted digits)
+        float bw = Math.max(1f, clockBitmap.getWidth());
+        float bh = Math.max(1f, clockBitmap.getHeight());
+        float startScale = Math.min(startRect.width() / bw, startRect.height() / bh);
+        float endScale = Math.min(endRect.width() / bw, endRect.height() / bh);
 
-        // Style-specific depth/breathing scale modulation
+        float curScale = startScale + (endScale - startScale) * sp;
+
+        // Subtle organic depth breathing
+        float breathEnv = (float) Math.sin(Math.PI * u);
         float extraScale = 1f;
         if (cfg.style == Settings.STYLE_HYPEROS_ZOOM) {
-            extraScale = 1f + 0.13f * (float) Math.sin(Math.PI * u);
-        } else if (cfg.style == Settings.STYLE_COLOROS_ARC) {
-            extraScale = 1f + 0.045f * (float) Math.sin(Math.PI * u);
+            extraScale = 1f + 0.11f * breathEnv;
+        } else if (cfg.style == Settings.STYLE_ONEGLASS_ARC) {
+            extraScale = 1f + 0.035f * breathEnv;
         } else if (cfg.style == Settings.STYLE_ORIGAMI_3D) {
-            extraScale = 1f + 0.06f * (float) Math.sin(Math.PI * u);
+            extraScale = 1f + 0.055f * breathEnv;
         }
+        curScale = Math.max(0.05f, curScale * extraScale);
 
-        curW = Math.max(4f, curW * extraScale);
-        curH = Math.max(4f, curH * extraScale);
-
-        // Smooth quintic crossfade out over 0.72..1.00
+        // Smooth initial alpha hold (0..0.68) + velvety quintic crossfade out (0.68..1.00)
         float alpha = 1f;
-        if (u > 0.72f) {
-            float t = (u - 0.72f) / 0.28f;
+        if (u > 0.68f) {
+            float t = (u - 0.68f) / 0.32f;
             t = Math.max(0f, Math.min(1f, t));
             float quintic = t * t * t * (t * (t * 6f - 15f) + 10f);
             alpha = 1f - quintic;
@@ -193,21 +221,15 @@ public final class ClockFlightOverlayView extends View {
         if (alphaInt <= 0) return;
         bmpPaint.setAlpha(alphaInt);
 
-        float bw = Math.max(1f, clockBitmap.getWidth());
-        float bh = Math.max(1f, clockBitmap.getHeight());
-        float sx = curW / bw;
-        float sy = curH / bh;
-
         drawMatrix.reset();
         drawMatrix.postTranslate(-bw * 0.5f, -bh * 0.5f);
-        drawMatrix.postScale(sx, sy);
+        drawMatrix.postScale(curScale, curScale);
 
         if (cfg.style == Settings.STYLE_ORIGAMI_3D) {
-            float env = (float) Math.sin(Math.PI * u);
             float dx = endCx - startCx;
             float dy = endCy - startCy;
-            float tiltX = (dy >= 0f ? -14f : 14f) * env;
-            float tiltY = Math.max(-12f, Math.min(12f, (dx / Math.max(1f, vw)) * 28f)) * env;
+            float tiltX = (dy >= 0f ? -13f : 13f) * breathEnv;
+            float tiltY = Math.max(-11f, Math.min(11f, (dx / Math.max(1f, vw)) * 26f)) * breathEnv;
 
             camera.save();
             camera.setLocation(0f, 0f, -12f);

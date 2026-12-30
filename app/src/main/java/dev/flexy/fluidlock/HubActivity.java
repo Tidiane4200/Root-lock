@@ -31,16 +31,10 @@ public final class HubActivity extends Activity {
 
     private Switch swPageFlow;
     private Switch swVerticalStack;
-    private Switch swClockFlight;
-    private Switch swSnapFlow;
-    private Switch swHapticFlow;
     private Switch swPowerMenu;
 
     private TextView subPageFlow;
     private TextView subVerticalStack;
-    private TextView subClockFlight;
-    private TextView subSnapFlow;
-    private TextView subHapticFlow;
     private TextView subPowerMenu;
     private TextView subBetaLab;
 
@@ -217,7 +211,7 @@ public final class HubActivity extends Activity {
         titleCol.addView(subtitle);
 
         TextView pill = new TextView(this);
-        pill.setText("Suite v4.2");
+        pill.setText("Suite v4.3");
         pill.setTextSize(11);
         pill.setTypeface(Typeface.DEFAULT_BOLD);
         pill.setTextColor(Color.parseColor("#4DA3FF"));
@@ -353,72 +347,8 @@ public final class HubActivity extends Activity {
         subVerticalStack = (TextView) verticalStackCard.getTag();
         root.addView(verticalStackCard);
 
-        swClockFlight = new Switch(this);
-        swClockFlight.setOnCheckedChangeListener((b, checked) -> {
-            if (bindingSwitches) return;
-            dev.flexy.clockflight.Settings s = dev.flexy.clockflight.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.clockflight.Settings.FILE, MODE_PRIVATE));
-            s.enabled = checked;
-            s.save(this);
-            refreshLiveStatuses();
-        });
-        View clockFlightCard = makeModuleCard(
-                "🕒", "#F59E0B", "ClockFlight",
-                "Vol 120 Hz de l'horloge One UI (Lockscreen → Accueil)",
-                swClockFlight,
-                v -> startActivity(new Intent(this, dev.flexy.clockflight.SettingsActivity.class))
-        );
-        subClockFlight = (TextView) clockFlightCard.getTag();
-        root.addView(clockFlightCard);
-
-        // ==================== SECTION 2: SYSTEM FX ====================
-        root.addView(makeSectionHeader("System FX  •  Captures & Haptique"));
-
-        swSnapFlow = new Switch(this);
-        swSnapFlow.setOnCheckedChangeListener((b, checked) -> {
-            if (bindingSwitches) return;
-            dev.flexy.snapflow.Settings s = dev.flexy.snapflow.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.snapflow.Settings.FILE, MODE_PRIVATE));
-            s.enabled = checked;
-            s.save(this);
-            refreshLiveStatuses();
-        });
-        View snapFlowCard = makeModuleCard(
-                "📸", "#14B8A6", "SnapFlow",
-                "5 animations de capture sobres et tactiles (iOS, Leica, One UI, Nothing)",
-                swSnapFlow,
-                v -> startActivity(new Intent(this, dev.flexy.snapflow.SettingsActivity.class))
-        );
-        subSnapFlow = (TextView) snapFlowCard.getTag();
-        root.addView(snapFlowCard);
-
-        swHapticFlow = new Switch(this);
-        swHapticFlow.setOnCheckedChangeListener((b, checked) -> {
-            if (bindingSwitches) return;
-            dev.flexy.hapticflow.Settings s = dev.flexy.hapticflow.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.hapticflow.Settings.FILE, MODE_PRIVATE));
-            s.enabled = checked;
-            s.save(this);
-            refreshLiveStatuses();
-        });
-        View hapticFlowCard = makeModuleCard(
-                "📳", "#0EA5E9", "HapticFlow",
-                "Vibrations Taptic calibrées (pages, volume, déverrouillage, charge)",
-                swHapticFlow,
-                v -> startActivity(new Intent(this, dev.flexy.hapticflow.SettingsActivity.class))
-        );
-        subHapticFlow = (TextView) hapticFlowCard.getTag();
-        root.addView(hapticFlowCard);
-
-        // ==================== SECTION 3: LIFE UP ====================
-        root.addView(makeSectionHeader("Life Up  •  Système & Typographie"));
-
-        root.addView(makeModuleCard(
-                "Aa", "#F97316", "Font Studio",
-                "Police système (module KernelSU / montage global / FlipFont)",
-                null,
-                v -> startActivity(new Intent(this, dev.flexy.fontstudio.MainActivity.class))
-        ));
+        // ==================== SECTION 2: LIFE UP ====================
+        root.addView(makeSectionHeader("Life Up  •  Système"));
 
         swPowerMenu = new Switch(this);
         swPowerMenu.setOnCheckedChangeListener((b, checked) -> {
@@ -438,12 +368,12 @@ public final class HubActivity extends Activity {
         subPowerMenu = (TextView) powerMenuCard.getTag();
         root.addView(powerMenuCard);
 
-        // ==================== SECTION 4: LABO BÊTA (COLLAPSED MENU) ====================
+        // ==================== SECTION 3: LABO BÊTA ====================
         root.addView(makeSectionHeader("Expérimental"));
 
         View betaCard = makeModuleCard(
                 "🧪", "#6366F1", "Labo Bêta",
-                "TaskFlow, ChargeFlow, AppLaunchFX, SoundFX, ScreenFX, BackFlow",
+                "ClockFlight, SnapFlow, HapticFlow, Font Studio, TaskFlow, ChargeFlow…",
                 null,
                 v -> startActivity(new Intent(this, BetaHubActivity.class))
         );
@@ -711,33 +641,6 @@ public final class HubActivity extends Activity {
                         : "Désactivé • Touche pour configurer");
             }
 
-            dev.flexy.clockflight.Settings clk = dev.flexy.clockflight.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.clockflight.Settings.FILE, MODE_PRIVATE));
-            if (swClockFlight != null) swClockFlight.setChecked(clk.enabled);
-            if (subClockFlight != null) {
-                subClockFlight.setText(clk.enabled
-                        ? "Actif • " + dev.flexy.clockflight.Settings.STYLE_NAMES[clk.style]
-                        : "Désactivé • Touche pour configurer");
-            }
-
-            dev.flexy.snapflow.Settings sn = dev.flexy.snapflow.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.snapflow.Settings.FILE, MODE_PRIVATE));
-            if (swSnapFlow != null) swSnapFlow.setChecked(sn.enabled);
-            if (subSnapFlow != null) {
-                subSnapFlow.setText(sn.enabled
-                        ? "Actif • " + dev.flexy.snapflow.Settings.STYLE_NAMES[sn.style]
-                        : "Désactivé • Touche pour configurer");
-            }
-
-            dev.flexy.hapticflow.Settings hf = dev.flexy.hapticflow.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.hapticflow.Settings.FILE, MODE_PRIVATE));
-            if (swHapticFlow != null) swHapticFlow.setChecked(hf.enabled);
-            if (subHapticFlow != null) {
-                subHapticFlow.setText(hf.enabled
-                        ? "Actif • " + dev.flexy.hapticflow.Settings.STRENGTH_NAMES[hf.strength]
-                        : "Désactivé • Touche pour configurer");
-            }
-
             dev.flexy.powermenu.Settings pm = dev.flexy.powermenu.Settings.fromPrefs(
                     getSharedPreferences(dev.flexy.powermenu.Settings.FILE, MODE_PRIVATE));
             if (swPowerMenu != null) swPowerMenu.setChecked(pm.enabled);
@@ -748,6 +651,9 @@ public final class HubActivity extends Activity {
             }
 
             int betaActive = 0;
+            if (dev.flexy.clockflight.Settings.fromPrefs(getSharedPreferences(dev.flexy.clockflight.Settings.FILE, MODE_PRIVATE)).enabled) betaActive++;
+            if (dev.flexy.snapflow.Settings.fromPrefs(getSharedPreferences(dev.flexy.snapflow.Settings.FILE, MODE_PRIVATE)).enabled) betaActive++;
+            if (dev.flexy.hapticflow.Settings.fromPrefs(getSharedPreferences(dev.flexy.hapticflow.Settings.FILE, MODE_PRIVATE)).enabled) betaActive++;
             if (dev.flexy.taskflow.Settings.fromPrefs(getSharedPreferences(dev.flexy.taskflow.Settings.FILE, MODE_PRIVATE)).enabled) betaActive++;
             if (dev.flexy.chargeflow.Settings.fromPrefs(getSharedPreferences(dev.flexy.chargeflow.Settings.FILE, MODE_PRIVATE)).enabled) betaActive++;
             if (dev.flexy.applaunchfx.Settings.fromPrefs(getSharedPreferences(dev.flexy.applaunchfx.Settings.FILE, MODE_PRIVATE)).enabled) betaActive++;
@@ -757,7 +663,7 @@ public final class HubActivity extends Activity {
             if (subBetaLab != null) {
                 subBetaLab.setText(betaActive > 0
                         ? betaActive + " module(s) bêta actif(s) • Touche pour ouvrir"
-                        : "6 modules expérimentaux • Touche pour ouvrir");
+                        : "10 modules expérimentaux • Touche pour ouvrir");
             }
         } finally {
             bindingSwitches = false;

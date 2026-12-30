@@ -24,6 +24,9 @@ public final class BetaHubActivity extends Activity {
     private int colorStroke;
     private boolean dark;
 
+    private Switch swClockFlight;
+    private Switch swSnapFlow;
+    private Switch swHapticFlow;
     private Switch swTaskFlow;
     private Switch swChargeFlow;
     private Switch swAppLaunchFx;
@@ -31,6 +34,9 @@ public final class BetaHubActivity extends Activity {
     private Switch swScreenFx;
     private Switch swBackFlow;
 
+    private TextView subClockFlight;
+    private TextView subSnapFlow;
+    private TextView subHapticFlow;
     private TextView subTaskFlow;
     private TextView subChargeFlow;
     private TextView subAppLaunchFx;
@@ -93,7 +99,7 @@ public final class BetaHubActivity extends Activity {
         titleCol.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("Modules expérimentaux en cours de mise au point sur One UI 9");
+        sub.setText("10 modules expérimentaux en cours de mise au point sur One UI 9");
         sub.setTextSize(12);
         sub.setTextColor(colorSub);
         titleCol.addView(sub);
@@ -119,7 +125,60 @@ public final class BetaHubActivity extends Activity {
         offBeta.setOnClickListener(v -> disableAllBeta());
         root.addView(offBeta);
 
-        // 1. TaskFlow
+        // 1. ClockFlight
+        swClockFlight = new Switch(this);
+        swClockFlight.setOnCheckedChangeListener((b, checked) -> {
+            if (bindingSwitches) return;
+            dev.flexy.clockflight.Settings s = dev.flexy.clockflight.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.clockflight.Settings.FILE, MODE_PRIVATE));
+            s.enabled = checked;
+            s.save(this);
+            refreshLiveStatuses();
+        });
+        View clockCard = makeModuleCard("🕒", "#F59E0B", "ClockFlight",
+                "Vol organique 120 Hz de l'horloge One UI vers le widget FluidClock",
+                swClockFlight, v -> startActivity(new Intent(this, dev.flexy.clockflight.SettingsActivity.class)));
+        subClockFlight = (TextView) clockCard.getTag();
+        root.addView(clockCard);
+
+        // 2. SnapFlow
+        swSnapFlow = new Switch(this);
+        swSnapFlow.setOnCheckedChangeListener((b, checked) -> {
+            if (bindingSwitches) return;
+            dev.flexy.snapflow.Settings s = dev.flexy.snapflow.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.snapflow.Settings.FILE, MODE_PRIVATE));
+            s.enabled = checked;
+            s.save(this);
+            refreshLiveStatuses();
+        });
+        View snapCard = makeModuleCard("📸", "#14B8A6", "SnapFlow",
+                "5 animations de capture sobres (iOS, Leica, One UI, Nothing)",
+                swSnapFlow, v -> startActivity(new Intent(this, dev.flexy.snapflow.SettingsActivity.class)));
+        subSnapFlow = (TextView) snapCard.getTag();
+        root.addView(snapCard);
+
+        // 3. HapticFlow
+        swHapticFlow = new Switch(this);
+        swHapticFlow.setOnCheckedChangeListener((b, checked) -> {
+            if (bindingSwitches) return;
+            dev.flexy.hapticflow.Settings s = dev.flexy.hapticflow.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.hapticflow.Settings.FILE, MODE_PRIVATE));
+            s.enabled = checked;
+            s.save(this);
+            refreshLiveStatuses();
+        });
+        View hapticCard = makeModuleCard("📳", "#0EA5E9", "HapticFlow",
+                "Vibrations Taptic calibrées (pages, volume, déverrouillage, charge)",
+                swHapticFlow, v -> startActivity(new Intent(this, dev.flexy.hapticflow.SettingsActivity.class)));
+        subHapticFlow = (TextView) hapticCard.getTag();
+        root.addView(hapticCard);
+
+        // 4. Font Studio
+        root.addView(makeModuleCard("Aa", "#F97316", "Font Studio",
+                "Police système (export ZIP KernelSU / montage global / Polices Samsung)",
+                null, v -> startActivity(new Intent(this, dev.flexy.fontstudio.MainActivity.class))));
+
+        // 5. TaskFlow
         swTaskFlow = new Switch(this);
         swTaskFlow.setOnCheckedChangeListener((b, checked) -> {
             if (bindingSwitches) return;
@@ -135,7 +194,7 @@ public final class BetaHubActivity extends Activity {
         subTaskFlow = (TextView) taskCard.getTag();
         root.addView(taskCard);
 
-        // 2. ChargeFlow
+        // 6. ChargeFlow
         swChargeFlow = new Switch(this);
         swChargeFlow.setOnCheckedChangeListener((b, checked) -> {
             if (bindingSwitches) return;
@@ -145,13 +204,13 @@ public final class BetaHubActivity extends Activity {
             s.save(this);
             refreshLiveStatuses();
         });
-        View chargeCard = makeModuleCard("🔋", "#F59E0B", "ChargeFlow",
+        View chargeCard = makeModuleCard("🔋", "#EAB308", "ChargeFlow",
                 "Animations de charge sobres inspirées iOS MagSafe, Nothing, HyperOS & One UI",
                 swChargeFlow, v -> startActivity(new Intent(this, dev.flexy.chargeflow.SettingsActivity.class)));
         subChargeFlow = (TextView) chargeCard.getTag();
         root.addView(chargeCard);
 
-        // 3. AppLaunchFX
+        // 7. AppLaunchFX
         swAppLaunchFx = new Switch(this);
         swAppLaunchFx.setOnCheckedChangeListener((b, checked) -> {
             if (bindingSwitches) return;
@@ -167,7 +226,7 @@ public final class BetaHubActivity extends Activity {
         subAppLaunchFx = (TextView) launchCard.getTag();
         root.addView(launchCard);
 
-        // 4. SoundFX
+        // 8. SoundFX
         swSoundFx = new Switch(this);
         swSoundFx.setOnCheckedChangeListener((b, checked) -> {
             if (bindingSwitches) return;
@@ -183,7 +242,7 @@ public final class BetaHubActivity extends Activity {
         subSoundFx = (TextView) soundCard.getTag();
         root.addView(soundCard);
 
-        // 5. ScreenFX
+        // 9. ScreenFX
         swScreenFx = new Switch(this);
         swScreenFx.setOnCheckedChangeListener((b, checked) -> {
             if (bindingSwitches) return;
@@ -199,7 +258,7 @@ public final class BetaHubActivity extends Activity {
         subScreenFx = (TextView) screenCard.getTag();
         root.addView(screenCard);
 
-        // 6. BackFlow
+        // 10. BackFlow
         swBackFlow = new Switch(this);
         swBackFlow.setOnCheckedChangeListener((b, checked) -> {
             if (bindingSwitches) return;
@@ -226,6 +285,21 @@ public final class BetaHubActivity extends Activity {
     }
 
     private void disableAllBeta() {
+        dev.flexy.clockflight.Settings clk = dev.flexy.clockflight.Settings.fromPrefs(
+                getSharedPreferences(dev.flexy.clockflight.Settings.FILE, MODE_PRIVATE));
+        clk.enabled = false;
+        clk.save(this);
+
+        dev.flexy.snapflow.Settings sn = dev.flexy.snapflow.Settings.fromPrefs(
+                getSharedPreferences(dev.flexy.snapflow.Settings.FILE, MODE_PRIVATE));
+        sn.enabled = false;
+        sn.save(this);
+
+        dev.flexy.hapticflow.Settings hf = dev.flexy.hapticflow.Settings.fromPrefs(
+                getSharedPreferences(dev.flexy.hapticflow.Settings.FILE, MODE_PRIVATE));
+        hf.enabled = false;
+        hf.save(this);
+
         dev.flexy.taskflow.Settings tf = dev.flexy.taskflow.Settings.fromPrefs(
                 getSharedPreferences(dev.flexy.taskflow.Settings.FILE, MODE_PRIVATE));
         tf.enabled = false;
@@ -263,6 +337,33 @@ public final class BetaHubActivity extends Activity {
     private void refreshLiveStatuses() {
         bindingSwitches = true;
         try {
+            dev.flexy.clockflight.Settings clk = dev.flexy.clockflight.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.clockflight.Settings.FILE, MODE_PRIVATE));
+            if (swClockFlight != null) swClockFlight.setChecked(clk.enabled);
+            if (subClockFlight != null) {
+                subClockFlight.setText(clk.enabled
+                        ? "Actif • " + dev.flexy.clockflight.Settings.STYLE_NAMES[clk.style]
+                        : "Désactivé • Touche pour configurer");
+            }
+
+            dev.flexy.snapflow.Settings sn = dev.flexy.snapflow.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.snapflow.Settings.FILE, MODE_PRIVATE));
+            if (swSnapFlow != null) swSnapFlow.setChecked(sn.enabled);
+            if (subSnapFlow != null) {
+                subSnapFlow.setText(sn.enabled
+                        ? "Actif • " + dev.flexy.snapflow.Settings.STYLE_NAMES[sn.style]
+                        : "Désactivé • Touche pour configurer");
+            }
+
+            dev.flexy.hapticflow.Settings hf = dev.flexy.hapticflow.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.hapticflow.Settings.FILE, MODE_PRIVATE));
+            if (swHapticFlow != null) swHapticFlow.setChecked(hf.enabled);
+            if (subHapticFlow != null) {
+                subHapticFlow.setText(hf.enabled
+                        ? "Actif • " + dev.flexy.hapticflow.Settings.STRENGTH_NAMES[hf.strength]
+                        : "Désactivé • Touche pour configurer");
+            }
+
             dev.flexy.taskflow.Settings tf = dev.flexy.taskflow.Settings.fromPrefs(
                     getSharedPreferences(dev.flexy.taskflow.Settings.FILE, MODE_PRIVATE));
             if (swTaskFlow != null) swTaskFlow.setChecked(tf.enabled);
@@ -372,7 +473,16 @@ public final class BetaHubActivity extends Activity {
 
         card.addView(col);
         card.setTag(descTv);
-        if (quickSwitch != null) card.addView(quickSwitch);
+        if (quickSwitch != null) {
+            card.addView(quickSwitch);
+        } else {
+            TextView chevron = new TextView(this);
+            chevron.setText("›");
+            chevron.setTextSize(24);
+            chevron.setTextColor(colorSub);
+            chevron.setPadding(dp(8), 0, dp(4), 0);
+            card.addView(chevron);
+        }
         card.setOnClickListener(onClick);
         return card;
     }

@@ -29,6 +29,8 @@ public final class SettingsActivity extends Activity {
     private Settings cfg;
     private final List<View> styleCards = new ArrayList<>();
     private final List<TextView> styleChecks = new ArrayList<>();
+    private final List<View> colorChips = new ArrayList<>();
+    private TextView colorNameLabel;
 
     private TextView statusTitleView;
     private TextView statusSubView;
@@ -254,6 +256,100 @@ public final class SettingsActivity extends Activity {
                 }));
         root.addView(togglesCard);
 
+        // FluidClock Home Widget appearance section
+        root.addView(makeSectionTitle("Apparence du widget FluidClock"));
+        LinearLayout widgetCard = makeCard();
+
+        TextView widgetTip = new TextView(this);
+        widgetTip.setText("Ajoute le widget « FluidClock » depuis le sélecteur de widgets Samsung sur ton écran d'accueil");
+        widgetTip.setTextSize(12);
+        widgetTip.setTextColor(colorSub);
+        widgetTip.setPadding(dp(12), dp(10), dp(12), dp(10));
+        GradientDrawable tipBg = new GradientDrawable();
+        tipBg.setColor(isDark ? Color.parseColor("#132033") : Color.parseColor("#EEF5FF"));
+        tipBg.setCornerRadius(dp(12));
+        widgetTip.setBackground(tipBg);
+        LinearLayout.LayoutParams tipLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tipLp.bottomMargin = dp(14);
+        widgetTip.setLayoutParams(tipLp);
+        widgetCard.addView(widgetTip);
+
+        colorNameLabel = new TextView(this);
+        colorNameLabel.setTextSize(14);
+        colorNameLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        colorNameLabel.setTextColor(colorText);
+        colorNameLabel.setPadding(0, 0, 0, dp(10));
+        widgetCard.addView(colorNameLabel);
+
+        LinearLayout chipsRow = new LinearLayout(this);
+        chipsRow.setOrientation(LinearLayout.HORIZONTAL);
+        chipsRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams chipsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chipsLp.bottomMargin = dp(16);
+        chipsRow.setLayoutParams(chipsLp);
+
+        int chipSize = dp(38);
+        for (int i = 0; i < Settings.WIDGET_COLORS.length; i++) {
+            final int idx = i;
+            View chip = new View(this);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(chipSize, chipSize);
+            if (i > 0) clp.leftMargin = dp(10);
+            chip.setLayoutParams(clp);
+            chip.setOnClickListener(v -> {
+                cfg.widgetColorIndex = idx;
+                cfg.save(SettingsActivity.this);
+                refreshColorChips();
+                FluidClockWidgetProvider.refreshAll(SettingsActivity.this);
+            });
+            colorChips.add(chip);
+            chipsRow.addView(chip);
+        }
+        widgetCard.addView(chipsRow);
+        refreshColorChips();
+
+        widgetCard.addView(makeSwitchRow(
+                "Afficher la date",
+                "Affiche le jour et la date au-dessus de l'heure sur le widget FluidClock",
+                cfg.showDate,
+                checked -> {
+                    cfg.showDate = checked;
+                    cfg.save(SettingsActivity.this);
+                    FluidClockWidgetProvider.refreshAll(SettingsActivity.this);
+                }));
+
+        widgetCard.addView(makeDivider());
+
+        final TextView sizeLabel = new TextView(this);
+        sizeLabel.setText("Taille de l'heure : " + cfg.widgetSizeSp + " sp");
+        sizeLabel.setTextSize(14);
+        sizeLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        sizeLabel.setTextColor(colorText);
+        sizeLabel.setPadding(0, 0, 0, dp(6));
+        widgetCard.addView(sizeLabel);
+
+        SeekBar sizeSeek = new SeekBar(this);
+        sizeSeek.setMax(30); // 42..72 sp
+        sizeSeek.setProgress(cfg.widgetSizeSp - 42);
+        sizeSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                int val = 42 + progress;
+                sizeLabel.setText("Taille de l'heure : " + val + " sp");
+                if (fromUser) {
+                    cfg.widgetSizeSp = val;
+                    cfg.save(SettingsActivity.this);
+                    FluidClockWidgetProvider.refreshAll(SettingsActivity.this);
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar sb) {}
+            @Override public void onStopTrackingTouch(SeekBar sb) {}
+        });
+        widgetCard.addView(sizeSeek);
+
+        root.addView(widgetCard);
+
         setContentView(scroll);
         refreshTargetStatus();
     }
@@ -447,6 +543,25 @@ public final class SettingsActivity extends Activity {
             }
             styleCards.get(i).setBackground(bg);
             styleChecks.get(i).setTextColor(sel ? colorAccent : Color.TRANSPARENT);
+        }
+    }
+
+    private void refreshColorChips() {
+        int selected = Math.max(0, Math.min(Settings.WIDGET_COLORS.length - 1, cfg.widgetColorIndex));
+        if (colorNameLabel != null) {
+            colorNameLabel.setText("Couleur du widget : " + Settings.WIDGET_COLOR_NAMES[selected]);
+        }
+        for (int i = 0; i < colorChips.size(); i++) {
+            boolean sel = (i == selected);
+            GradientDrawable circle = new GradientDrawable();
+            circle.setShape(GradientDrawable.OVAL);
+            circle.setColor(Settings.WIDGET_COLORS[i]);
+            if (sel) {
+                circle.setStroke(dp(3), colorAccent);
+            } else {
+                circle.setStroke(dp(1), isDark ? Color.parseColor("#3B4554") : Color.parseColor("#CBD5E1"));
+            }
+            colorChips.get(i).setBackground(circle);
         }
     }
 
