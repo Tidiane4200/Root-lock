@@ -31,12 +31,10 @@ public final class HubActivity extends Activity {
 
     private Switch swFluidMotion;
     private Switch swPageFlow;
-    private Switch swVerticalStack;
     private Switch swPowerMenu;
 
     private TextView subFluidMotion;
     private TextView subPageFlow;
-    private TextView subVerticalStack;
     private TextView subPowerMenu;
     private TextView subBetaLab;
 
@@ -339,24 +337,6 @@ public final class HubActivity extends Activity {
         subPageFlow = (TextView) pageFlowCard.getTag();
         root.addView(pageFlowCard);
 
-        swVerticalStack = new Switch(this);
-        swVerticalStack.setOnCheckedChangeListener((b, checked) -> {
-            if (bindingSwitches) return;
-            dev.flexy.verticalstack.Settings s = dev.flexy.verticalstack.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.verticalstack.Settings.FILE, MODE_PRIVATE));
-            s.enabled = checked;
-            s.save(this);
-            refreshLiveStatuses();
-        });
-        View verticalStackCard = makeModuleCard(
-                "⇅", "#06B6D4", "VerticalStack",
-                "Piles de widgets (Vertical ou Horizontal) + 8 animations",
-                swVerticalStack,
-                v -> startActivity(new Intent(this, dev.flexy.verticalstack.SettingsActivity.class))
-        );
-        subVerticalStack = (TextView) verticalStackCard.getTag();
-        root.addView(verticalStackCard);
-
         // ==================== SECTION 2: LIFE UP ====================
         root.addView(makeSectionHeader("Life Up  •  Système"));
 
@@ -383,7 +363,7 @@ public final class HubActivity extends Activity {
 
         View betaCard = makeModuleCard(
                 "🧪", "#6366F1", "Labo Bêta",
-                "ClockFlight, SnapFlow, HapticFlow, Font Studio, TaskFlow, ChargeFlow…",
+                "VerticalStack, ClockFlight, SnapFlow, HapticFlow, Font Studio, TaskFlow…",
                 null,
                 v -> startActivity(new Intent(this, BetaHubActivity.class))
         );
@@ -650,15 +630,6 @@ public final class HubActivity extends Activity {
                         : "Désactivé • Touche pour configurer");
             }
 
-            dev.flexy.verticalstack.Settings vs = dev.flexy.verticalstack.Settings.fromPrefs(
-                    getSharedPreferences(dev.flexy.verticalstack.Settings.FILE, MODE_PRIVATE));
-            if (swVerticalStack != null) swVerticalStack.setChecked(vs.enabled);
-            if (subVerticalStack != null) {
-                subVerticalStack.setText(vs.enabled
-                        ? "Actif • " + (vs.verticalMode ? "Vertical" : "Horizontal") + " • " + dev.flexy.verticalstack.Settings.STYLE_NAMES[vs.style]
-                        : "Désactivé • Touche pour configurer");
-            }
-
             dev.flexy.powermenu.Settings pm = dev.flexy.powermenu.Settings.fromPrefs(
                     getSharedPreferences(dev.flexy.powermenu.Settings.FILE, MODE_PRIVATE));
             if (swPowerMenu != null) swPowerMenu.setChecked(pm.enabled);
@@ -669,6 +640,7 @@ public final class HubActivity extends Activity {
             }
 
             int betaActive = 0;
+            if (dev.flexy.verticalstack.Settings.fromPrefs(getSharedPreferences(dev.flexy.verticalstack.Settings.FILE, MODE_PRIVATE)).enabled) betaActive++;
             if (dev.flexy.clockflight.Settings.fromPrefs(getSharedPreferences(dev.flexy.clockflight.Settings.FILE, MODE_PRIVATE)).enabled) betaActive++;
             if (dev.flexy.snapflow.Settings.fromPrefs(getSharedPreferences(dev.flexy.snapflow.Settings.FILE, MODE_PRIVATE)).enabled) betaActive++;
             if (dev.flexy.hapticflow.Settings.fromPrefs(getSharedPreferences(dev.flexy.hapticflow.Settings.FILE, MODE_PRIVATE)).enabled) betaActive++;
@@ -681,7 +653,7 @@ public final class HubActivity extends Activity {
             if (subBetaLab != null) {
                 subBetaLab.setText(betaActive > 0
                         ? betaActive + " module(s) bêta actif(s) • Touche pour ouvrir"
-                        : "10 modules expérimentaux • Touche pour ouvrir");
+                        : "11 modules expérimentaux • Touche pour ouvrir");
             }
         } finally {
             bindingSwitches = false;

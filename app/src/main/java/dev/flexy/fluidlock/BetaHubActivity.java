@@ -24,6 +24,7 @@ public final class BetaHubActivity extends Activity {
     private int colorStroke;
     private boolean dark;
 
+    private Switch swVerticalStack;
     private Switch swClockFlight;
     private Switch swSnapFlow;
     private Switch swHapticFlow;
@@ -34,6 +35,7 @@ public final class BetaHubActivity extends Activity {
     private Switch swScreenFx;
     private Switch swBackFlow;
 
+    private TextView subVerticalStack;
     private TextView subClockFlight;
     private TextView subSnapFlow;
     private TextView subHapticFlow;
@@ -99,7 +101,7 @@ public final class BetaHubActivity extends Activity {
         titleCol.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("10 modules expérimentaux en cours de mise au point sur One UI 9");
+        sub.setText("11 modules expérimentaux en cours de mise au point sur One UI 9");
         sub.setTextSize(12);
         sub.setTextColor(colorSub);
         titleCol.addView(sub);
@@ -125,7 +127,23 @@ public final class BetaHubActivity extends Activity {
         offBeta.setOnClickListener(v -> disableAllBeta());
         root.addView(offBeta);
 
-        // 1. ClockFlight
+        // 1. VerticalStack
+        swVerticalStack = new Switch(this);
+        swVerticalStack.setOnCheckedChangeListener((b, checked) -> {
+            if (bindingSwitches) return;
+            dev.flexy.verticalstack.Settings s = dev.flexy.verticalstack.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.verticalstack.Settings.FILE, MODE_PRIVATE));
+            s.enabled = checked;
+            s.save(this);
+            refreshLiveStatuses();
+        });
+        View vsCard = makeModuleCard("⇅", "#06B6D4", "VerticalStack",
+                "Piles de widgets (Vertical ou Horizontal) + 8 animations",
+                swVerticalStack, v -> startActivity(new Intent(this, dev.flexy.verticalstack.SettingsActivity.class)));
+        subVerticalStack = (TextView) vsCard.getTag();
+        root.addView(vsCard);
+
+        // 2. ClockFlight
         swClockFlight = new Switch(this);
         swClockFlight.setOnCheckedChangeListener((b, checked) -> {
             if (bindingSwitches) return;
@@ -285,6 +303,11 @@ public final class BetaHubActivity extends Activity {
     }
 
     private void disableAllBeta() {
+        dev.flexy.verticalstack.Settings vs = dev.flexy.verticalstack.Settings.fromPrefs(
+                getSharedPreferences(dev.flexy.verticalstack.Settings.FILE, MODE_PRIVATE));
+        vs.enabled = false;
+        vs.save(this);
+
         dev.flexy.clockflight.Settings clk = dev.flexy.clockflight.Settings.fromPrefs(
                 getSharedPreferences(dev.flexy.clockflight.Settings.FILE, MODE_PRIVATE));
         clk.enabled = false;
@@ -337,6 +360,15 @@ public final class BetaHubActivity extends Activity {
     private void refreshLiveStatuses() {
         bindingSwitches = true;
         try {
+            dev.flexy.verticalstack.Settings vs = dev.flexy.verticalstack.Settings.fromPrefs(
+                    getSharedPreferences(dev.flexy.verticalstack.Settings.FILE, MODE_PRIVATE));
+            if (swVerticalStack != null) swVerticalStack.setChecked(vs.enabled);
+            if (subVerticalStack != null) {
+                subVerticalStack.setText(vs.enabled
+                        ? "Actif • " + (vs.verticalMode ? "Vertical" : "Horizontal") + " • " + dev.flexy.verticalstack.Settings.STYLE_NAMES[vs.style]
+                        : "Désactivé • Touche pour configurer");
+            }
+
             dev.flexy.clockflight.Settings clk = dev.flexy.clockflight.Settings.fromPrefs(
                     getSharedPreferences(dev.flexy.clockflight.Settings.FILE, MODE_PRIVATE));
             if (swClockFlight != null) swClockFlight.setChecked(clk.enabled);
