@@ -75,6 +75,21 @@ final class UnlockFlyIn implements Choreographer.FrameCallback {
         try {
             Class<?> cell = Refl.findClass(CELL_LAYOUT, cl);
             INSTANCE.cellLayout = cell;
+
+            // 1. Direct hook of One UI 9 unlock controller (immune to ART AOT constructor inlining!)
+            Class<?> directCtrl = Refl.findClass("v5.t", cl);
+            if (directCtrl != null) {
+                hookController(directCtrl);
+            }
+
+            // 2. Binder onTransact fallback (never AOT-inlined; future-proof if class name changes)
+            int tx = Refl.hookAll(cl, STUB, "onTransact", SafeHook.before("unlock onTransact", param -> {
+                if (!hooked && param.thisObject != null) {
+                    hookController(param.thisObject.getClass());
+                }
+            }));
+
+            // 3. Constructor hook fallback
             int n = Refl.hookConstructors(cl, STUB, SafeHook.after("unlock controller", param -> {
                 if (param.thisObject != null) {
                     hookController(param.thisObject.getClass());
@@ -87,8 +102,8 @@ final class UnlockFlyIn implements Choreographer.FrameCallback {
                     }
                 }
             }));
-            XLog.i("unlock hooks: stub ctors=" + n + " cellLayout=" + (cell != null));
-            return n > 0;
+            XLog.i("unlock hooks: direct=" + hooked + " onTransact=" + tx + " stub ctors=" + n + " cellLayout=" + (cell != null));
+            return hooked || tx > 0 || n > 0;
         } catch (Throwable t) {
             XLog.e("unlock install failed", t);
             return false;
